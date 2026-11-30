@@ -1,0 +1,34 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Frontend
+node_modules/
+dist/
+
+# SQLite database
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Private documents and RAG index
+documents/
+rag_index.json
+rag_index.json.tmp
+
+# Benchmark and test reports
+benchmark_results_*.json
+test_results.txt
+
+# IDE and operating system files
+.vscode/
+.DS_Store
+Thumbs.db
