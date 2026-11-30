@@ -228,3 +228,20 @@ The first run had three HTTP 502 failures; the second run succeeded on every cas
 ## Limitations and future improvements
 
 ATLAS is a local, single-user prototype. It is not designed for public deployment or confidential operational data. Current limitations include cloud API availability and quota, manual document indexing, no OCR for scanned PDFs, no continuous screen monitoring, browser-dependent voice support, and reminders that store due times without automatic notifications. Future work includes larger evaluation datasets, persistent conversation management, automated reminder notifications, stronger tool authorization and prompt-injection defenses, and cross-platform support.
+
+## Screenshots and Demonstrations
+
+### Main Dashboard
+![ATLAS Dashboard](screenshots/dashboard.png)
+
+### Retrieval-Augmented Generation (RAG)
+![RAG Demonstration](screenshots/rag-demo.png)
+
+### Computer Vision
+![Computer Vision Demonstration](screenshots/vision-demo.png)
+
+### Real-Time Web Search
+![Web Search Demonstration](screenshots/web-search-demo.png)
+
+### Automated Testing
+![25 Automated Tests Passed](screenshots/tests.png)
