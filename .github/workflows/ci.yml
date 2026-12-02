@@ -1,0 +1,58 @@
+
+name: ATLAS CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-validation:
+    name: Docker - Build and Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      GEMINI_API_KEY: ci-placeholder-not-a-real-key
+      GEMINI_MODEL: ci-test-model
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Prepare documents directory
+        run: mkdir -p documents
+
+      - name: Validate Docker Compose
+        run: docker compose config --quiet
+
+      - name: Build and start containers
+        run: docker compose up --build -d --wait --wait-timeout 180
+
+      - name: Run backend automated tests
+        run: docker compose exec -T backend python -m pytest -q
+
+      - name: Verify frontend
+        run: curl --fail --silent --show-error http://127.0.0.1:5173/
+
+      - name: Verify API through reverse proxy
+        run: |
+          curl --fail --silent --show-error \
+            http://127.0.0.1:5173/api/health
+
+      - name: Display container logs on failure
+        if: failure()
+        run: docker compose logs --tail=80
+
+      - name: Stop containers
+        if: always()
+        run: docker compose down
