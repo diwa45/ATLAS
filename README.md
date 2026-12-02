@@ -1,5 +1,7 @@
 # A.T.L.A.S. — Autonomous Task and Language Assistance System
 
+[![ATLAS CI](https://github.com/diwa45/ATLAS/actions/workflows/ci.yml/badge.svg?branch=develop/v2)](https://github.com/diwa45/ATLAS/actions/workflows/ci.yml)
+
 ATLAS is a bilingual, multimodal AI assistant built as a personal software engineering project. It combines a Gemini language model with a Python agent execution loop, local tools, persistent memory, semantic document retrieval, web search, image understanding, and a React interface.
 
 The project explores how a language model can select and invoke structured tools, retrieve relevant evidence, and interact with a local application through a REST API. ATLAS is a Windows-first, single-user prototype, not a production security system.
