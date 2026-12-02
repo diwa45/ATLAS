@@ -19,6 +19,7 @@ from PIL import Image, ImageDraw, ImageFont
 import api
 import main
 import rag
+from gemini_provider import get_model
 
 ROOT = Path(__file__).resolve().parent
 SAFE = {"calculate", "convert_units", "search_documents", "search_web"}
@@ -139,6 +140,7 @@ def run():
 
 
 def execute(args):
+    model = get_model()
     registry = main.tool_registry
     original = registry.copy()
     events = []
@@ -209,7 +211,7 @@ def execute(args):
     tool_rows = [r for r in rows if r["expected_tool"] is not None]
     correct = sum(r["tool_selection_correct"] is True for r in tool_rows)
     report = {"timestamp_utc": datetime.now(timezone.utc).isoformat(),
-              "model": str(getattr(main, "model", "unknown")),
+              "model": model,
               "method": "In-process FastAPI TestClient; real Gemini; fresh history per case; temporary RAG index built before timing; cold cloud calls included; exact-answer and citation checks.",
               "overall": summarize(rows),
               "tool_selection": {"correct": correct, "total": len(tool_rows), "percent": round(100 * correct / len(tool_rows), 2)},

@@ -1,7 +1,7 @@
 from io import BytesIO
 from PIL import Image, ImageOps
 from google.genai import types
-from main import client, model
+from gemini_provider import get_gemini
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_PIXELS = 20_000_000
@@ -35,6 +35,7 @@ def prepare_image(raw):
 
 def analyze_image(raw, question):
     image_bytes = prepare_image(raw)
+    client, model = get_gemini()
     print("[VISION] Image validated; calling Gemini.", flush=True)
 
     response = client.models.generate_content(

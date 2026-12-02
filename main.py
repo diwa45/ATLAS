@@ -1,27 +1,9 @@
 """ATLAS agent orchestration and command-line entry point."""
 
-import os
 import time
 
-from dotenv import load_dotenv
-from google import genai
 from google.genai import types
-
-load_dotenv()
-
-api_key = os.getenv("GEMINI_API_KEY")
-model = os.getenv("GEMINI_MODEL")
-
-if not api_key or not model:
-    raise ValueError("Missing Gemini configuration.")
-
-client = genai.Client(
-    api_key=api_key,
-    http_options=types.HttpOptions(
-        timeout=60000,
-        retry_options=types.HttpRetryOptions(attempts=2)
-    )
-)
+from gemini_provider import get_gemini
 
 from agent_prompts import system_prompt
 from agent_tools import tool_registry, tool_parameters
@@ -59,6 +41,7 @@ history = []
 
 
 def run_agent(user_input):
+    client, model = get_gemini()
     messages = history.copy()
     rag_turn = False
 
@@ -172,5 +155,4 @@ if __name__ == "__main__":
             print(f"\n[RESPONSE TIME] {elapsed:.2f}s")
 
         except Exception as error:
-            message = str(error).replace(api_key, "[REDACTED]")
-            print(f"\nSystem error: {message}")
+            print(f"\nSystem error: {type(error).__name__}")
