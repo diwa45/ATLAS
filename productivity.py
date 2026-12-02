@@ -1,12 +1,10 @@
 import ast
 import math
 import operator
-import sqlite3
 import time
 
 from datetime import datetime
-from contextlib import closing
-from memory import DB_PATH
+from database import database_connection
 
 
 # ==========================
@@ -189,14 +187,9 @@ def convert_units(value, from_unit, to_unit):
 # ==========================
 
 def initialize_reminders():
-    with closing(sqlite3.connect(DB_PATH)) as conn, conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS reminders (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                content TEXT NOT NULL,
-                due_at REAL NOT NULL
-            )
-        """)
+    """Initialize the shared database explicitly, if needed."""
+    with database_connection():
+        pass
 
 
 def create_reminder(content, minutes_from_now):
@@ -215,7 +208,7 @@ def create_reminder(content, minutes_from_now):
 
     due_at = time.time() + minutes_from_now * 60
 
-    with closing(sqlite3.connect(DB_PATH)) as conn, conn:
+    with database_connection() as conn:
         cursor = conn.execute("""
             INSERT INTO reminders (content, due_at)
             VALUES (?, ?)
@@ -235,7 +228,7 @@ def create_reminder(content, minutes_from_now):
 
 def list_reminders():
     """Returns saved reminders with their pending or due status."""
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with database_connection() as conn:
         rows = conn.execute("""
             SELECT id, content, due_at
             FROM reminders
@@ -257,6 +250,3 @@ def list_reminders():
             for row in rows
         ]
     }
-
-
-initialize_reminders()

@@ -1,0 +1,43 @@
+"""Shared, lazy SQLite storage for the local ATLAS assistant."""
+
+import os
+import sqlite3
+from contextlib import closing, contextmanager
+from pathlib import Path
+from collections.abc import Iterator
+
+DEFAULT_DB_PATH = Path(__file__).resolve().parent / "atlas.db"
+
+
+def get_database_path() -> Path:
+    """Use the existing local database unless an explicit path is provided."""
+    return Path(os.environ.get("ATLAS_DB_PATH") or DEFAULT_DB_PATH).expanduser()
+
+
+@contextmanager
+def database_connection() -> Iterator[sqlite3.Connection]:
+    """Initialize storage on demand, commit or roll back, then close it."""
+    path = get_database_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS memory (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                content TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS reminders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                content TEXT NOT NULL,
+                due_at REAL NOT NULL
+            )
+        """)
+        yield conn

@@ -1,25 +1,12 @@
-import sqlite3
-from pathlib import Path
+"""Persistent memory and notes."""
 
-DB_PATH = Path(__file__).parent / "atlas.db"
+from database import database_connection
 
 
 def initialize_database():
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS memory (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            )
-        """)
-
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS notes (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                content TEXT NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
+    """Initialize the shared database explicitly, if needed."""
+    with database_connection():
+        pass
 
 
 def save_memory(key, value):
@@ -33,7 +20,7 @@ def save_memory(key, value):
     if not key or not value:
         return {"error": "Empty memory."}
 
-    with sqlite3.connect(DB_PATH) as conn:
+    with database_connection() as conn:
         conn.execute("""
             INSERT INTO memory (key, value)
             VALUES (?, ?)
@@ -45,7 +32,7 @@ def save_memory(key, value):
 
 def recall_memory():
     """Retrieves the information stored in persistent memory."""
-    with sqlite3.connect(DB_PATH) as conn:
+    with database_connection() as conn:
         rows = conn.execute(
             "SELECT key, value FROM memory"
         ).fetchall()
@@ -58,7 +45,7 @@ def create_note(content):
     if not isinstance(content, str) or not content.strip():
         return {"error": "Invalid note."}
 
-    with sqlite3.connect(DB_PATH) as conn:
+    with database_connection() as conn:
         cursor = conn.execute(
             "INSERT INTO notes (content) VALUES (?)",
             (content.strip(),)
@@ -75,7 +62,7 @@ def create_note(content):
 
 def list_notes():
     """Retrieves all saved personal notes."""
-    with sqlite3.connect(DB_PATH) as conn:
+    with database_connection() as conn:
         rows = conn.execute("""
             SELECT id, content, created_at
             FROM notes
@@ -92,6 +79,3 @@ def list_notes():
             for row in rows
         ]
     }
-
-
-initialize_database()
