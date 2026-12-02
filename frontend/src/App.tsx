@@ -7,10 +7,13 @@ import {
 import { useAtlasVoice } from './useAtlasVoice'
 import './App.css'
 
+type Source = { url: string; title: string }
+
 type Message = {
   role: 'user' | 'assistant'
   content: string
   imageName?: string
+  sources?: Source[]
 }
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -103,10 +106,10 @@ function App() {
       if (!response.ok) {
         throw new Error(typeof data.detail === 'string' ? data.detail : 'Request failed.')
       }
-      setMessages(previous => [...previous, { role: 'assistant', content: data.response }])
+      setMessages(previous => [...previous, { role: 'assistant', content: data.response, sources: data.sources ?? [] }])
       setResponseTime(data.response_time)
       setRequestCount(previous => previous + 1)
-      voice.speak(data.response)
+      if (typeof data.speech_text === 'string') voice.speak(data.speech_text)
     } catch (error) {
       setMessages(previous => [...previous, {
         role: 'assistant',
@@ -174,6 +177,16 @@ function App() {
                 <span>{message.role === 'assistant' ? 'ATLAS' : 'YOU'}</span>
                 {message.imageName && <p className="image-message"><ImagePlus size={16} /> {message.imageName}</p>}
                 <p>{message.content}</p>
+                {!!message.sources?.length && (
+                  <details className="response-sources">
+                    <summary>{voice.language === 'fr-CA' ? 'Liens de la réponse' : 'Links in response'} ({message.sources.length})</summary>
+                    <ul>
+                      {message.sources.map(source => (
+                        <li key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer">{source.title}</a></li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
               </div>
             ))}
             {loading && <div className="message assistant"><span>ATLAS</span><p>Processing request...</p></div>}

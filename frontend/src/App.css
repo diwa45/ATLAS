@@ -505,3 +505,16 @@ footer {
   color: #55d5ff;
   overflow-wrap: anywhere;
 }
+/* Visible references are separate from synthesized speech. */
+.response-sources {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #28516d;
+  font-size: 13px;
+  color: #a4bacb;
+}
+.response-sources summary { cursor: pointer; }
+.response-sources ul { padding-left: 20px; margin: 8px 0 0; }
+.response-sources li { margin: 5px 0; overflow-wrap: anywhere; }
+.response-sources a { color: #55d5ff; text-decoration: underline; }
+.response-sources a:focus-visible { outline: 2px solid #55d5ff; outline-offset: 2px; }

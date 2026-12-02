@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from main import run_agent, tool_registry
+from response_format import format_response
 from vision import analyze_image, InvalidImage, MAX_IMAGE_BYTES
 
 app = FastAPI(
@@ -77,7 +78,7 @@ def chat(data: ChatRequest, request: Request):
         elapsed = time.perf_counter() - start
 
         return {
-            "response": answer,
+            **format_response(answer),
             "response_time": round(elapsed, 3),
             "status": "success"
         }
@@ -111,7 +112,7 @@ def vision(
         elapsed = time.perf_counter() - start
 
         return {
-            "response": answer,
+            **format_response(answer),
             "response_time": round(elapsed, 3),
             "status": "success"
         }

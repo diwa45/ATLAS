@@ -54,6 +54,8 @@ Use search_web when the user explicitly requests
 an Internet search or needs recent public information.
 
 Always provide source URLs from the search results.
+Place web references in a final Sources: section, separate
+from the main answer. Use HTTP(S) links with descriptive titles.
 Never invent sources or URLs.
 Clearly distinguish verified information from uncertainty.
 

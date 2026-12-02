@@ -43,8 +43,10 @@ export function useAtlasVoice() {
 
     stopSpeaking()
 
-    const cleanText = text.replace(/[*#`]/g, '')
-    const utterance = new SpeechSynthesisUtterance(cleanText)
+    // Only speech_text from the API is passed here. Do not fall back to raw answers.
+    if (!text.trim()) return
+    stopListening()
+    const utterance = new SpeechSynthesisUtterance(text)
 
     utterance.lang = language
     utterance.rate = 0.95
@@ -74,7 +76,7 @@ export function useAtlasVoice() {
     window.speechSynthesis.speak(utterance)
   }
 
-    function listen(
+  function listen(
     onTranscript: (text: string) => void,
     wakeMode = false
   ) {
@@ -103,7 +105,7 @@ export function useAtlasVoice() {
     let completed = false
 
     recognition.onresult = event => {
-      if (completed) return
+      if (completed || recognitionRef.current !== recognition) return
 
       for (
         let i = event.resultIndex;
@@ -113,7 +115,9 @@ export function useAtlasVoice() {
         const transcript = event.results[i][0].transcript.trim()
 
         if (!wakeMode) {
+          completed = true
           onTranscript(transcript)
+          recognition.stop()
           return
         }
 
@@ -145,6 +149,7 @@ export function useAtlasVoice() {
     }
 
     recognition.onerror = event => {
+      if (recognitionRef.current !== recognition) return
       if (event.error !== 'aborted') {
         setVoiceError('Microphone: ' + event.error)
       }
@@ -152,8 +157,10 @@ export function useAtlasVoice() {
     }
 
     recognition.onend = () => {
-      recognitionRef.current = null
-      setListening(false)
+      if (recognitionRef.current === recognition) {
+        recognitionRef.current = null
+        setListening(false)
+      }
     }
 
     try {
@@ -168,9 +175,10 @@ export function useAtlasVoice() {
   }
 
 
-
   function stopListening() {
-    recognitionRef.current?.abort()
+    const recognition = recognitionRef.current
+    recognitionRef.current = null
+    recognition?.abort()
     setListening(false)
   }
 

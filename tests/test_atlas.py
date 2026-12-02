@@ -58,6 +58,8 @@ def test_chat_contract(http, monkeypatch):
     assert response.status_code == 200
     data = response.json()
     assert data["response"] == "Echo: bonjour"
+    assert data["speech_text"] == "Echo: bonjour"
+    assert data["sources"] == []
     assert data["status"] == "success"
     assert data["response_time"] >= 0
 
@@ -110,6 +112,8 @@ def test_vision_contract(http, monkeypatch):
                          files={"image": ("test.png", make_image(), "image/png")})
     assert response.status_code == 200
     assert response.json()["response"] == "Echo: describe"
+    assert response.json()["speech_text"] == "Echo: describe"
+    assert response.json()["sources"] == []
     assert response.json()["response_time"] >= 0
 
 
