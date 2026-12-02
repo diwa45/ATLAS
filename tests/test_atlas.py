@@ -1,4 +1,4 @@
-"""Local ATLAS checks. Run with: python -m pytest test_atlas.py -v"""
+"""Local ATLAS checks. Run with: python -m pytest tests/test_atlas.py -v"""
 from io import BytesIO
 import re
 

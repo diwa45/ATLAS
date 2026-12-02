@@ -118,10 +118,10 @@ def run():
     parser.add_argument("--skip-web", action="store_true")
     parser.add_argument("--repeats", type=int, choices=(1, 2, 3), default=1)
     args = parser.parse_args()
-    pdf = ROOT / "documents" / "atlas_test.pdf"
+    pdf = ROOT / "tests" / "fixtures" / "atlas_test.pdf"
     if not pdf.is_file():
-        raise SystemExit("Missing documents/atlas_test.pdf. Copy the original fictional test PDF there first.")
-    print("Use the original fictional atlas_test.pdf only. No private data.")
+        raise SystemExit("Missing bundled tests/fixtures/atlas_test.pdf. Restore it from the repository.")
+    print("Using the bundled synthetic atlas_test.pdf only. No private data.")
     print("Live Gemini calls may consume free-tier quota. Each case starts with empty chat history.")
     original_docs, original_index = rag.DOCUMENTS_DIR, rag.INDEX_PATH
     with TemporaryDirectory(prefix="atlas_benchmark_") as directory:
@@ -133,7 +133,7 @@ def run():
             print("Building isolated RAG index (not timed)...", flush=True)
             built = rag.build_index()
             if "error" in built or not rag.INDEX_PATH.is_file():
-                raise SystemExit("Benchmark index failed. Check the original test PDF.")
+                raise SystemExit("Benchmark index failed. Check the bundled test PDF.")
             execute(args)
         finally:
             rag.DOCUMENTS_DIR, rag.INDEX_PATH = original_docs, original_index

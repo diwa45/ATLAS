@@ -23,7 +23,7 @@ def isolated_database(tmp_path, monkeypatch):
 def test_imports_do_not_create_database(isolated_database):
     subprocess.run(
         [sys.executable, "-c", "import memory; import productivity"],
-        cwd=Path(__file__).resolve().parent,
+        cwd=Path(__file__).resolve().parents[1],
         env=os.environ.copy(),
         check=True,
         timeout=30,

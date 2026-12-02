@@ -64,7 +64,7 @@ ATLAS is a local-first, bilingual multimodal AI assistant built with Python, Fas
 
 Current validation commands:
 
-    python -m pytest test_atlas.py -v
+    python -m pytest -v
 
     cd frontend
     npm run lint

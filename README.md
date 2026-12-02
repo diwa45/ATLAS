@@ -176,10 +176,10 @@ The first indexing run may download the embedding model. Rebuild the index when 
 Run the local test suite from the project root (Uvicorn does not need to be running):
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest test_atlas.py -v
+.\.venv\Scripts\python.exe -m pytest -v
 ```
 
-The observed run completed with **25 passed in 17.83 seconds**. The suite checks API contracts, input validation, arithmetic, conversions, image processing, vision endpoints, and document chunking/index behavior. Cloud calls in API contract tests are mocked; the test suite does not establish live-model accuracy or comprehensive security coverage.
+The V1 reference run completed with **25 passed in 17.83 seconds**; the V2 refactor passed 38 tests before the fixture tests were added. The suite checks API contracts, input validation, arithmetic, conversions, image processing, vision endpoints, and document chunking/index behavior. Cloud calls in API contract tests are mocked; the test suite does not establish live-model accuracy or comprehensive security coverage.
 
 ## Live performance benchmarks
 
@@ -189,11 +189,7 @@ The observed run completed with **25 passed in 17.83 seconds**. The suite checks
 .\.venv\Scripts\python.exe benchmark_atlas.py --repeats 2
 ```
 
-The harness requires `documents/atlas_test.pdf`, a one-page fictional fixture. To recreate it, put the following text on one page and export it as a text-based PDF with that exact filename:
-
-> ATLAS — Internal Test Documentation. System specifications: The ATLAS prototype has been assigned the experimental identification code ORION-7842. The fictional development team consists of 12 engineers. The official testing laboratory is located in room B-407. Security procedures: All experimental system access requests must be approved by two administrators. The maximum authorized session duration is 45 minutes. The emergency recovery protocol is named BLUE PHOENIX. Project information: The fictional project budget is $87,500 CAD. The prototype's official demonstration date is December 15, 2026.
-
-Do not add a project director's name: one scenario explicitly tests how the agent handles missing information. All fixture details are synthetic and unrelated to any real organization.
+The benchmark includes a one-page synthetic PDF at `tests/fixtures/atlas_test.pdf`. It copies this fixture into an isolated temporary directory; no manual PDF creation or personal documents are required. One scenario tests missing information.
 
 The benchmark uses real Gemini calls through an in-process FastAPI TestClient, clears chat history between cases, generates synthetic images, and builds an isolated RAG index before timing. It checks expected answers, citations, HTTP status, and actual tool selection. Mutating tools are disabled in the benchmark. Reports are written to `benchmark_results_*.json` locally. Live runs consume API quota.
 
