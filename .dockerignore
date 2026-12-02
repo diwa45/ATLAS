@@ -1,0 +1,27 @@
+# Allow only the files needed by the backend build.
+**
+!Dockerfile
+!requirements-docker.txt
+!pytest.ini
+!agent_prompts.py
+!agent_tools.py
+!api.py
+!benchmark_atlas.py
+!database.py
+!gemini_provider.py
+!main.py
+!memory.py
+!productivity.py
+!rag.py
+!response_format.py
+!tools.py
+!vision.py
+!web_search.py
+!tests/
+!tests/**
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+**/.env
+**/.env.*
+**/*.db*

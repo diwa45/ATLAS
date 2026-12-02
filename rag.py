@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import time
 import numpy as np
@@ -10,8 +11,15 @@ from sentence_transformers import SentenceTransformer
 
 
 BASE_DIR = Path(__file__).resolve().parent
-DOCUMENTS_DIR = BASE_DIR / "documents"
-INDEX_PATH = BASE_DIR / "rag_index.json"
+def get_rag_paths():
+    """Keep native defaults, with explicit storage paths for containers."""
+    return (
+        Path(os.environ.get("ATLAS_DOCUMENTS_DIR") or BASE_DIR / "documents").expanduser(),
+        Path(os.environ.get("ATLAS_RAG_INDEX_PATH") or BASE_DIR / "rag_index.json").expanduser(),
+    )
+
+
+DOCUMENTS_DIR, INDEX_PATH = get_rag_paths()
 
 MODEL_NAME = "intfloat/multilingual-e5-small"
 
@@ -60,7 +68,7 @@ def split_text(text):
 # ==========================
 
 def extract_documents():
-    DOCUMENTS_DIR.mkdir(exist_ok=True)
+    DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
 
     passages = []
 
@@ -138,6 +146,7 @@ def build_index():
         "embeddings": embeddings.tolist()
     }
 
+    INDEX_PATH.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = INDEX_PATH.with_suffix(".json.tmp")
 
     temporary_path.write_text(

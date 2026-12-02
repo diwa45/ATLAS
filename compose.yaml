@@ -1,0 +1,51 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env}
+      GEMINI_MODEL: ${GEMINI_MODEL:?Set GEMINI_MODEL in .env}
+      ATLAS_CONTAINER: "1"
+      ATLAS_DB_PATH: /data/atlas.db
+      ATLAS_DOCUMENTS_DIR: /documents
+      ATLAS_RAG_INDEX_PATH: /data/rag_index.json
+      HF_HOME: /models
+      PYTEST_ADDOPTS: "-o cache_dir=/tmp/atlas-pytest-cache"
+      TZ: ${ATLAS_TZ:-UTC}
+    volumes:
+      - atlas_data:/data
+      - atlas_models:/models
+      - type: bind
+        source: ./documents
+        target: /documents
+        read_only: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5).read()"]
+      interval: 15s
+      timeout: 8s
+      retries: 5
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/health"]
+      interval: 15s
+      timeout: 8s
+      retries: 5
+
+volumes:
+  atlas_data:
+  atlas_models:
