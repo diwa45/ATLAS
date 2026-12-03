@@ -51,7 +51,7 @@ def test_chat_language(monkeypatch, language, expected):
     import api
     from fastapi.testclient import TestClient
 
-    monkeypatch.setattr(api, 'run_agent', lambda _: '147 * 28')
+    monkeypatch.setattr(api, 'run_agent', lambda _, **kwargs: '147 * 28')
     with TestClient(api.app, base_url='http://127.0.0.1:8000') as client:
         response = client.post('/chat', json={'message': 'test', 'language': language})
     assert response.status_code == 200

@@ -53,7 +53,7 @@ def test_chat_origin_blocked(http):
 
 def test_chat_contract(http, monkeypatch):
     # Gemini is replaced with a deterministic stub for this integration test.
-    monkeypatch.setattr(api, "run_agent", lambda message: "Echo: " + message)
+    monkeypatch.setattr(api, "run_agent", lambda message, **kwargs: "Echo: " + message)
     response = http.post("/chat", json={"message": "bonjour"})
     assert response.status_code == 200
     data = response.json()
@@ -65,7 +65,7 @@ def test_chat_contract(http, monkeypatch):
 
 
 def test_chat_upstream_error(http, monkeypatch):
-    def fail(message):
+    def fail(message, **kwargs):
         raise RuntimeError("simulated upstream error")
     monkeypatch.setattr(api, "run_agent", fail)
     assert http.post("/chat", json={"message": "hello"}).status_code == 502

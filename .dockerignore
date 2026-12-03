@@ -8,6 +8,7 @@
 !api.py
 !benchmark_atlas.py
 !database.py
+!conversations.py
 !gemini_provider.py
 !main.py
 !memory.py

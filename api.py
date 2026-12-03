@@ -1,12 +1,14 @@
 import time
 from threading import Lock
 from typing import Literal
+from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Request, File, Form, UploadFile
+from fastapi import FastAPI, HTTPException, Request, Response, File, Form, UploadFile
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from main import run_agent, tool_registry
+import conversations as chats
 from response_format import format_response
 from vision import analyze_image, InvalidImage, MAX_IMAGE_BYTES
 
@@ -34,6 +36,72 @@ allowed_origins = {
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=10000)
     language: Literal["fr-CA", "en-US"] = "fr-CA"
+    conversation_id: UUID | None = None
+    save_history: bool = False
+
+
+class RenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+
+
+def check_origin(request: Request):
+    origin = request.headers.get("origin")
+    if origin and origin not in allowed_origins:
+        raise HTTPException(403, "Origin not authorized.")
+
+
+def conversation_context(conversation_id):
+    if conversation_id is None:
+        return []
+    try:
+        return chats.recent_context(str(conversation_id))
+    except chats.ConversationNotFound:
+        raise HTTPException(404, "Conversation not found.") from None
+
+
+def save_exchange(conversation_id, message, formatted, image_name=None):
+    return chats.save_turn(str(conversation_id) if conversation_id else None,
+                           message, formatted["response"], formatted["sources"], image_name)
+
+
+@app.get("/conversations")
+def conversation_list(request: Request, response: Response):
+    check_origin(request)
+    response.headers["Cache-Control"] = "no-store"
+    return {"conversations": chats.list_conversations()}
+
+
+@app.get("/conversations/{conversation_id}")
+def conversation_detail(conversation_id: UUID, request: Request, response: Response):
+    check_origin(request)
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return chats.get_conversation(str(conversation_id))
+    except chats.ConversationNotFound:
+        raise HTTPException(404, "Conversation not found.") from None
+
+
+@app.patch("/conversations/{conversation_id}")
+def conversation_rename(conversation_id: UUID, data: RenameRequest, request: Request):
+    check_origin(request)
+    with agent_lock:
+        try:
+            return chats.rename_conversation(str(conversation_id), data.title)
+        except chats.ConversationNotFound:
+            raise HTTPException(404, "Conversation not found.") from None
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+
+
+@app.delete("/conversations/{conversation_id}")
+def conversation_delete(conversation_id: UUID, request: Request):
+    check_origin(request)
+    with agent_lock:
+        try:
+            chats.delete_conversation(str(conversation_id))
+        except chats.ConversationNotFound:
+            raise HTTPException(404, "Conversation not found.") from None
+    return {"status": "deleted"}
 
 
 @app.get("/")
@@ -63,10 +131,7 @@ def get_tools():
 
 @app.post("/chat")
 def chat(data: ChatRequest, request: Request):
-    origin = request.headers.get("origin")
-
-    if origin and origin not in allowed_origins:
-        raise HTTPException(403, "Origin not authorized.")
+    check_origin(request)
 
     if not data.message.strip():
         raise HTTPException(400, "Message cannot be empty.")
@@ -75,16 +140,22 @@ def chat(data: ChatRequest, request: Request):
 
     try:
         with agent_lock:
-            answer = run_agent(data.message)
+            context = conversation_context(data.conversation_id)
+            answer = run_agent(data.message, conversation_history=context)
+            formatted = format_response(answer, data.language)
+            if data.save_history or data.conversation_id:
+                formatted["conversation"] = save_exchange(data.conversation_id, data.message, formatted)
 
         elapsed = time.perf_counter() - start
 
         return {
-            **format_response(answer, data.language),
+            **formatted,
             "response_time": round(elapsed, 3),
             "status": "success"
         }
 
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(
             status_code=502,
@@ -97,29 +168,39 @@ def vision(
     request: Request,
     message: str = Form(..., max_length=10000),
     image: UploadFile = File(...),
-    language: Literal["fr-CA", "en-US"] = Form("fr-CA")
+    language: Literal["fr-CA", "en-US"] = Form("fr-CA"),
+    conversation_id: UUID | None = Form(None),
+    save_history: bool = Form(False)
 ):
-    origin = request.headers.get("origin")
-
-    if origin and origin not in allowed_origins:
-        raise HTTPException(403, "Origin not authorized.")
-
     start = time.perf_counter()
 
     try:
+        check_origin(request)
+        if not message.strip():
+            raise HTTPException(400, "Message cannot be empty.")
         raw = image.file.read(MAX_IMAGE_BYTES + 1)
 
         with agent_lock:
+            # Validate the thread before calling the vision provider. Only text
+            # chat receives prior context; vision stays an isolated image request.
+            if conversation_id:
+                conversation_context(conversation_id)
             answer = analyze_image(raw, message)
+            formatted = format_response(answer, language)
+            if save_history or conversation_id:
+                filename = (image.filename or "image").replace("\\", "/").rsplit("/", 1)[-1][:255] or "image"
+                formatted["conversation"] = save_exchange(conversation_id, message, formatted, filename)
 
         elapsed = time.perf_counter() - start
 
         return {
-            **format_response(answer, language),
+            **formatted,
             "response_time": round(elapsed, 3),
             "status": "success"
         }
 
+    except HTTPException:
+        raise
     except InvalidImage as error:
         raise HTTPException(400, str(error))
 
