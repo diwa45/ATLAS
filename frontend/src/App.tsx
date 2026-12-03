@@ -1,11 +1,15 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import type { FormEvent, ChangeEvent } from 'react'
 import {
   Brain, Cpu, Database, Shield, Send, Activity, Terminal, Zap, Radio,
-  Mic, MicOff, Volume2, VolumeX, ImagePlus, X
+  Mic, MicOff, Volume2, VolumeX, ImagePlus, X, Sun, Moon, Plus, ChevronDown
 } from 'lucide-react'
 import { useAtlasVoice } from './useAtlasVoice'
+import { CopyButton } from './CopyButton'
+import { safeExternalUrl } from './safeExternalUrl'
 import './App.css'
+
+const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
 
 type Source = { url: string; title: string }
 
@@ -21,9 +25,11 @@ const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
 
 function App() {
   const voice = useAtlasVoice()
-  const [messages, setMessages] = useState<Message[]>([
-    { role: 'assistant', content: 'ATLAS initialized. How can I assist you?' }
-  ])
+  const [messages, setMessages] = useState<Message[]>([])
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try { return localStorage.getItem('atlas-theme') === 'light' ? 'light' : 'dark' }
+    catch { return 'dark' }
+  })
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [online, setOnline] = useState(false)
@@ -32,6 +38,8 @@ function App() {
   const [requestCount, setRequestCount] = useState(0)
   const [selectedImage, setSelectedImage] = useState<File | null>(null)
   const [imageError, setImageError] = useState('')
+  const french = voice.language === 'fr-CA'
+  const t = (fr: string, en: string) => french ? fr : en
   const bottomRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const busyRef = useRef(false)
@@ -54,7 +62,15 @@ function App() {
   }, [])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    try { localStorage.setItem('atlas-theme', theme) } catch { /* Optional preference. */ }
+  }, [theme])
+
+  useEffect(() => {
+    document.documentElement.lang = voice.language
+  }, [voice.language])
+
+  useEffect(() => {
+    if (messages.length || loading) bottomRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'end' })
   }, [messages, loading])
 
   function chooseImage(event: ChangeEvent<HTMLInputElement>) {
@@ -63,11 +79,11 @@ function App() {
     if (!file) return
     setImageError('')
     if (!IMAGE_TYPES.includes(file.type)) {
-      setImageError('Choose a PNG, JPEG or WebP image.')
+      setImageError(t('Choisis une image PNG, JPEG ou WebP.', 'Choose a PNG, JPEG or WebP image.'))
       return
     }
     if (file.size > MAX_IMAGE_BYTES || file.size === 0) {
-      setImageError('Choose a non-empty image of 8 MB or less.')
+      setImageError(t('Choisis une image non vide de 8 Mo maximum.', 'Choose a non-empty image of 8 MB or less.'))
       return
     }
     setSelectedImage(file)
@@ -93,13 +109,14 @@ function App() {
       if (image) {
         const form = new FormData()
         form.append('message', message)
+        form.append('language', voice.language)
         form.append('image', image)
         response = await fetch('/api/vision', { method: 'POST', body: form })
       } else {
         response = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message })
+          body: JSON.stringify({ message, language: voice.language })
         })
       }
       const data = await response.json()
@@ -128,97 +145,111 @@ function App() {
     void sendMessage(input, selectedImage)
   }
 
-  const coreState = !online ? 'OFFLINE' : loading ? 'PROCESSING' : voice.listening ? 'LISTENING' : voice.speaking ? 'SPEAKING' : 'STANDBY'
-  const reactorClass = 'reactor ' + (loading ? 'thinking' : voice.listening ? 'listening' : voice.speaking ? 'speaking' : '')
+  const coreState = !online ? t('Hors ligne', 'Offline') : loading ? t('Analyse en cours', 'Processing') : voice.listening ? t('Écoute active', 'Listening') : voice.speaking ? t('Lecture vocale', 'Speaking') : t('Disponible', 'Ready')
+  const commands = [
+    { icon: Terminal, label: t('Écrire du code', 'Write code'), prompt: t('Écris une fonction Python qui vérifie si un nombre est premier.', 'Write a Python function that checks whether a number is prime.') },
+    { icon: Cpu, label: t('État du système', 'System status'), prompt: t('Quelle est mon utilisation CPU ?', 'What is my CPU usage?') },
+    { icon: Database, label: t('Consulter mes notes', 'Review my notes'), prompt: t('Affiche mes notes enregistrées.', 'Show my saved notes.') },
+    { icon: Activity, label: t('Faire un calcul', 'Calculate'), prompt: t('Calcule 147 * 28.', 'Calculate 147 * 28.') },
+  ]
+  const canSend = online && !loading && !voice.listening
+
+  function clearConversation() {
+    if (busyRef.current || voice.listening) return
+    if (messages.length && !window.confirm(t('Effacer la conversation affichée ? La mémoire SQLite sera conservée.', 'Clear the displayed conversation? SQLite memory will be kept.'))) return
+    voice.stopSpeaking()
+    setMessages([])
+    setInput('')
+    setSelectedImage(null)
+    setImageError('')
+  }
 
   return (
-    <div className="atlas-app">
-      <header className="header">
-        <div className="brand">
-          <Brain size={34} />
-          <div><h1>A.T.L.A.S.</h1><p>AUTONOMOUS TASK AND LANGUAGE ASSISTANCE SYSTEM</p></div>
-        </div>
-        <div className={'status ' + (online ? 'online' : 'offline')}>
-          <span className="status-dot" />{online ? 'SYSTEM ONLINE' : 'SYSTEM OFFLINE'}
-        </div>
-      </header>
-      <main className="dashboard">
-        <aside className="panel sidebar">
-          <h2><Cpu size={17} /> SYSTEM MODULES</h2>
-          <div className="module"><Brain size={20} /><div><strong>Neural Core</strong><small>Gemini LLM</small></div></div>
-          <div className="module"><Database size={20} /><div><strong>Persistent Memory</strong><small>SQLite database</small></div></div>
-          <div className="module"><Terminal size={20} /><div><strong>Tool Engine</strong><small>{toolCount} registered tools</small></div></div>
-          <div className="module"><Shield size={20} /><div><strong>Security Layer</strong><small>Restricted tool access</small></div></div>
-          <div className="module"><ImagePlus size={20} /><div><strong>Vision Engine</strong><small>Image understanding</small></div></div>
-          <h2 className="commands-title">QUICK COMMANDS</h2>
-          {['What time is it?', 'Check my CPU usage.', 'Combien de RAM reste-t-il ?', 'Ouvre la calculatrice.', 'Show my saved notes.'].map(command => (
-            <button className="quick-command" key={command} disabled={loading || !online || voice.listening || !!selectedImage} onClick={() => void sendMessage(command)}>{command}</button>
-          ))}
-        </aside>
-        <section className="panel core-panel">
-          <div className="core-label"><Radio size={16} /> NEURAL INTERFACE</div>
-          <div className={reactorClass}>
-            <div className="ring ring-one" /><div className="ring ring-two" /><div className="ring ring-three" /><div className="ring ring-four" />
-            <div className="reactor-center"><Activity size={64} /></div>
-          </div>
-          <h2 className="core-state">{coreState}</h2>
-          <p className="core-description">{!online ? 'Backend unavailable.' : loading ? 'Analyzing your request...' : voice.listening ? 'Listening...' : voice.speaking ? 'Speaking...' : 'Awaiting your command.'}</p>
-          <div className="metrics">
-            <div className="metric"><Terminal size={20} /><strong>{toolCount}</strong><small>AI TOOLS</small></div>
-            <div className="metric"><Zap size={20} /><strong>{responseTime === null ? '—' : responseTime.toFixed(2) + 's'}</strong><small>LAST RESPONSE</small></div>
-            <div className="metric"><Activity size={20} /><strong>{requestCount}</strong><small>REQUESTS</small></div>
-          </div>
+    <div className="atlas-app" data-theme={theme}>
+      <aside className="sidebar">
+        <div className="brand"><span className="brand-mark"><Brain size={23} /></span><div><h1>atlas<span>.</span></h1><small>PERSONAL AI WORKSPACE</small></div></div>
+        <button type="button" className="new-chat" disabled={loading || voice.listening} onClick={clearConversation} title={t('Efface seulement la conversation affichée, pas la mémoire SQLite.', 'Clears the displayed conversation, not SQLite memory.')}><Plus size={18} /> {t('Nouvelle conversation', 'New conversation')}</button>
+        <section className="sidebar-section">
+          <h2>{t('RACCOURCIS', 'QUICK ACTIONS')}</h2>
+          {commands.map(({ icon: Icon, label, prompt }) => <button key={label} type="button" className="side-action" disabled={!canSend || !!selectedImage} onClick={() => void sendMessage(prompt)}><Icon size={17} />{label}</button>)}
         </section>
-        <section className="panel chat-panel">
-          <h2><Terminal size={18} /> COMMUNICATION CHANNEL</h2>
-          <div className="messages">
-            {messages.map((message, index) => (
-              <div key={index} className={'message ' + message.role}>
-                <span>{message.role === 'assistant' ? 'ATLAS' : 'YOU'}</span>
-                {message.imageName && <p className="image-message"><ImagePlus size={16} /> {message.imageName}</p>}
-                <p>{message.content}</p>
-                {!!message.sources?.length && (
-                  <details className="response-sources">
-                    <summary>{voice.language === 'fr-CA' ? 'Liens de la réponse' : 'Links in response'} ({message.sources.length})</summary>
-                    <ul>
-                      {message.sources.map(source => (
-                        <li key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer">{source.title}</a></li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
+        <section className="sidebar-section modules">
+          <h2>{t('CAPACITÉS', 'CAPABILITIES')}</h2>
+          <div className="module"><Brain size={17} /><div>Gemini<small>{t('Moteur de langage', 'Language model')}</small></div></div>
+          <div className="module"><Database size={17} /><div>{t('Mémoire', 'Memory')}<small>SQLite · RAG</small></div></div>
+          <div className="module"><ImagePlus size={17} /><div>Vision<small>{t('Analyse d’images', 'Image analysis')}</small></div></div>
+          <div className="module"><Shield size={17} /><div>{t('Outils restreints', 'Restricted tools')}<small>{t('Exécution locale', 'Local execution')}</small></div></div>
+        </section>
+        <div className="sidebar-footer"><span className={'status-dot ' + (online ? 'online' : 'offline')} /> <span>{t('Espace local', 'Local workspace')}</span><small>V2 · DEV</small></div>
+      </aside>
+      <main className="workspace">
+        <header className="topbar">
+          <div><span className="eyebrow">WORKSPACE / ATLAS</span><h2>{t('Assistant', 'Assistant')} <span className="dev-label">V2</span></h2></div>
+          <div className="top-actions">
+            <span className="connection" role="status"><span className={'status-dot ' + (online ? 'online' : 'offline')} />{online ? t('En ligne', 'Online') : t('Hors ligne', 'Offline')}</span>
+            <button type="button" className="icon-button theme-button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? t('Activer le thème clair', 'Use light theme') : t('Activer le thème sombre', 'Use dark theme')}>{theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}</button>
+            <button type="button" className="icon-button mobile-new" onClick={clearConversation} disabled={loading || voice.listening} aria-label={t('Nouvelle conversation', 'New conversation')}><Plus size={19} /></button>
+          </div>
+        </header>
+        <section className="chat-scroll" aria-label={t('Conversation', 'Conversation')}>
+          <div className="chat-inner">
+            {!messages.length && <div className="welcome">
+              <div className="welcome-emblem"><Brain size={34} /></div>
+              <span className="eyebrow">AUTONOMOUS TASK & LANGUAGE ASSISTANCE SYSTEM</span>
+              <h2>{t('Comment puis-je t’aider ?', 'How can I help you?')}</h2>
+              <p>{t('Pose une question, analyse un document, explore le web ou lance une commande.', 'Ask a question, analyze a document, explore the web or run a command.')}</p>
+              <div className="starter-grid">{commands.map(({ icon: Icon, label, prompt }) => <button type="button" key={label} disabled={!canSend || !!selectedImage} onClick={() => void sendMessage(prompt)}><Icon size={19} /><span>{label}</span><small>{prompt}</small></button>)}</div>
+            </div>}
+            {messages.map((message, index) => <article key={index} className={'message ' + message.role}>
+              <div className="message-avatar">{message.role === 'assistant' ? <Brain size={19} /> : <span>{t('T', 'Y')}</span>}</div>
+              <div className="message-main">
+                <div className="message-label">{message.role === 'assistant' ? 'ATLAS' : t('Toi', 'You')}</div>
+                {message.imageName && <div className="image-message"><ImagePlus size={15} />{message.imageName}</div>}
+                {message.role === 'assistant' ? <Suspense fallback={<p className="markdown-loading" role="status">{t('Mise en forme de la réponse…', 'Formatting the response…')}</p>}><MarkdownMessage content={message.content} french={french} /></Suspense> : <p className="user-content">{message.content}</p>}
+                {!!message.sources?.length && <details className="response-sources"><summary><ChevronDown size={15} />{t('Liens de la réponse', 'Links in response')} ({message.sources.length})</summary><ul>{message.sources.map(source => {
+                  const url = safeExternalUrl(source.url)
+                  return url ? <li key={source.url}><a href={url} target="_blank" rel="noopener noreferrer">{source.title}</a></li> : null
+                })}</ul></details>}
+                {message.role === 'assistant' && <div className="message-actions"><CopyButton french={french} getText={() => message.content} /></div>}
               </div>
-            ))}
-            {loading && <div className="message assistant"><span>ATLAS</span><p>Processing request...</p></div>}
+            </article>)}
+            {loading && <div className="message assistant"><div className="message-avatar"><Brain size={19} /></div><div className="message-main"><div className="message-label">ATLAS</div><p className="thinking" role="status"><span />{t('Analyse de ta demande…', 'Analyzing your request…')}</p></div></div>}
             <div ref={bottomRef} />
           </div>
-          <div className="voice-controls">
-            <button type="button" disabled={loading || !online || voice.listening} onClick={() => voice.listen(text => setInput(text), true)}><Radio size={18} /> HEY ATLAS</button>
-            <button type="button" disabled={voice.listening || loading} onClick={() => voice.setLanguage(voice.language === 'fr-CA' ? 'en-US' : 'fr-CA')}>{voice.language === 'fr-CA' ? 'FR' : 'EN'}</button>
-            <button type="button" disabled={loading} onClick={voice.toggleVoice} aria-label="Toggle voice">{voice.voiceEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}{voice.voiceEnabled ? 'VOICE ON' : 'VOICE OFF'}</button>
-            <button type="button" disabled={loading || !online} onClick={() => fileRef.current?.click()} title="Choose a public or non-confidential image to send to Gemini"><ImagePlus size={18} /> IMAGE</button>
-          </div>
-          <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseImage} hidden />
-          {selectedImage && (
-            <div className="image-attachment">
-              <ImagePlus size={18} /><span>{selectedImage.name}</span>
-              <button type="button" aria-label="Remove image" onClick={() => setSelectedImage(null)} disabled={loading}><X size={16} /></button>
-              <small>Image will be sent to Gemini when you submit.</small>
-            </div>
-          )}
-          {imageError && <p className="voice-error">{imageError}</p>}
-          {voice.voiceError && <p className="voice-error">{voice.voiceError}</p>}
-          <form className="command-input" onSubmit={handleSubmit}>
-            <button type="button" className={voice.listening ? 'mic-active' : 'mic-button'} aria-label="Microphone" disabled={loading || !online} onClick={() => {
-              if (voice.listening) voice.stopListening()
-              else voice.listen(text => setInput(text))
-            }}>{voice.listening ? <MicOff size={21} /> : <Mic size={21} />}</button>
-            <input value={input} onChange={event => setInput(event.target.value)} placeholder={selectedImage ? 'Ask about this image...' : 'Enter your command...'} disabled={loading || !online} />
-            <button type="submit" aria-label="Send command" disabled={loading || voice.listening || !online || (!input.trim() && !selectedImage)}><Send size={21} /></button>
-          </form>
         </section>
+        <div className="composer-area">
+          <div className="composer">
+            {selectedImage && <div className="image-attachment"><ImagePlus size={18}/><span>{selectedImage.name}</span><button type="button" className="icon-button" aria-label={t('Retirer l’image', 'Remove image')} onClick={() => setSelectedImage(null)} disabled={loading}><X size={16}/></button><small>{t('Cette image sera envoyée à Gemini.', 'This image will be sent to Gemini.')}</small></div>}
+            {imageError && <p className="voice-error" role="alert">{imageError}</p>}{voice.voiceError && <p className="voice-error" role="alert">{voice.voiceError}</p>}
+            <form onSubmit={handleSubmit}>
+              <textarea rows={2} value={input} onChange={event => setInput(event.target.value)} aria-label={t('Ton message', 'Your message')} placeholder={selectedImage ? t('Pose une question sur cette image…', 'Ask about this image…') : t('Écris ta demande à ATLAS…', 'Ask ATLAS anything…')} disabled={loading || !online} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (canSend) void sendMessage(input, selectedImage) } }} />
+              <div className="composer-toolbar">
+                <div className="composer-tools">
+                  <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseImage} hidden />
+                  <button type="button" className="tool-button" aria-label={t('Joindre une image', 'Attach image')} disabled={loading || !online || voice.listening} onClick={() => fileRef.current?.click()} title={t('Choisir une image non confidentielle à envoyer à Gemini', 'Choose a non-confidential image to send to Gemini')}><ImagePlus size={18}/><span>Image</span></button>
+                  <button type="button" className={'tool-button ' + (voice.listening ? 'active' : '')} aria-label={voice.listening ? t('Arrêter le micro', 'Stop microphone') : t('Microphone', 'Microphone')} disabled={loading || !online} onClick={() => voice.listening ? voice.stopListening() : voice.listen(text => setInput(text))}>{voice.listening ? <MicOff size={18}/> : <Mic size={18}/>}<span>Micro</span></button>
+                  <button type="button" className="tool-button wake-button" aria-label="Hey Atlas" disabled={loading || !online || voice.listening} onClick={() => voice.listen(text => setInput(text), true)}><Radio size={18}/><span>Hey Atlas</span></button>
+                </div>
+                <div className="composer-tools">
+                  <button type="button" className="tool-button" disabled={loading || voice.listening} onClick={() => voice.setLanguage(french ? 'en-US' : 'fr-CA')} aria-label={t('Passer en anglais', 'Switch to French')}>{french ? 'FR' : 'EN'}</button>
+                  <button type="button" className={'tool-button ' + (voice.voiceEnabled ? 'active' : '')} aria-pressed={voice.voiceEnabled} disabled={loading} onClick={voice.toggleVoice} aria-label={t('Activer ou désactiver la voix', 'Toggle voice')}>{voice.voiceEnabled ? <Volume2 size={18}/> : <VolumeX size={18}/>}</button>
+                  <button type="submit" className="send-button" aria-label={t('Envoyer', 'Send')} disabled={!canSend || (!input.trim() && !selectedImage)}><Send size={19}/></button>
+                </div>
+              </div>
+            </form>
+          </div>
+          <div className="composer-caption"><span>{t('Les requêtes sont traitées par Gemini.', 'Requests are processed by Gemini.')}</span><span>{t('Entrée : envoyer · Maj+Entrée : ligne', 'Enter: send · Shift+Enter: newline')}</span></div>
+        </div>
       </main>
-      <footer><span>ATLAS SYSTEM v1.0</span><span>EN / FR — BILINGUAL AI AGENT</span><span>LOCAL WORKSTATION</span></footer>
+      <aside className="inspector">
+        <div className="inspector-title"><Activity size={17}/><h2>{t('Activité', 'Activity')}</h2></div>
+        <div className="core-card"><div className={'core-orb ' + (loading || voice.listening || voice.speaking ? 'busy' : '')}><Brain size={31}/></div><strong role="status">{coreState}</strong><small>{t('Moteur Gemini', 'Gemini engine')}</small></div>
+        <h3 className="eyebrow">{t('CETTE SESSION', 'THIS SESSION')}</h3>
+        <div className="metric"><span><Terminal size={16}/>{t('Outils', 'Tools')}</span><strong>{online ? toolCount : '—'}</strong></div>
+        <div className="metric"><span><Zap size={16}/>{t('Dernière réponse', 'Last response')}</span><strong>{responseTime === null ? '—' : responseTime.toFixed(2) + ' s'}</strong></div>
+        <div className="metric"><span><Activity size={16}/>{t('Requêtes', 'Requests')}</span><strong>{requestCount}</strong></div>
+        <div className="inspector-note"><Shield size={17}/><div><strong>{t('Local-first', 'Local-first')}</strong><p>{t('Interface et mémoire locales. Le modèle Gemini fonctionne dans le cloud.', 'Local interface and memory. Gemini runs in the cloud.')}</p></div></div>
+      </aside>
     </div>
   )
 }

@@ -11,6 +11,8 @@
 !public/**
 !src/
 !src/**
+!tests/
+!tests/**
 **/.env
 **/.env.*
 **/node_modules/

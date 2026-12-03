@@ -1,5 +1,6 @@
 import time
 from threading import Lock
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request, File, Form, UploadFile
 from pydantic import BaseModel, Field
@@ -32,6 +33,7 @@ allowed_origins = {
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=10000)
+    language: Literal["fr-CA", "en-US"] = "fr-CA"
 
 
 @app.get("/")
@@ -78,7 +80,7 @@ def chat(data: ChatRequest, request: Request):
         elapsed = time.perf_counter() - start
 
         return {
-            **format_response(answer),
+            **format_response(answer, data.language),
             "response_time": round(elapsed, 3),
             "status": "success"
         }
@@ -94,7 +96,8 @@ def chat(data: ChatRequest, request: Request):
 def vision(
     request: Request,
     message: str = Form(..., max_length=10000),
-    image: UploadFile = File(...)
+    image: UploadFile = File(...),
+    language: Literal["fr-CA", "en-US"] = Form("fr-CA")
 ):
     origin = request.headers.get("origin")
 
@@ -112,7 +115,7 @@ def vision(
         elapsed = time.perf_counter() - start
 
         return {
-            **format_response(answer),
+            **format_response(answer, language),
             "response_time": round(elapsed, 3),
             "status": "success"
         }

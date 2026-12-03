@@ -35,8 +35,11 @@ jobs:
       - name: Validate Docker Compose
         run: docker compose config --quiet
 
-      - name: Build and start containers
-        run: docker compose up --build -d --wait --wait-timeout 180
+      - name: Build images (frontend lint, tests and compilation)
+        run: docker compose --progress plain build
+
+      - name: Start containers
+        run: docker compose up -d --no-build --pull never --wait --wait-timeout 180
 
       - name: Run backend automated tests
         run: docker compose exec -T backend python -m pytest -q

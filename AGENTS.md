@@ -68,6 +68,7 @@ Current validation commands:
 
     cd frontend
     npm run lint
+    npm run test
     npm run build
 
 Update these commands when the project structure changes.
