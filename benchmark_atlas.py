@@ -6,6 +6,8 @@ import os
 from datetime import datetime, timezone
 from io import BytesIO
 import json
+import math
+import platform
 from pathlib import Path
 import re
 import statistics
@@ -101,12 +103,22 @@ def numeric_or_exact(answer, expected):
     return exact(answer, expected)
 
 
+def percentile95(values):
+    """Nearest-rank P95; includes failed attempts in latency summaries."""
+    return sorted(values)[max(0, math.ceil(.95 * len(values)) - 1)] if values else None
+
+
 def summarize(rows):
     elapsed = [r["seconds"] for r in rows]
     passed = sum(r["passed"] for r in rows)
     result = {"passed": passed, "total": len(rows), "success_percent": round(100 * passed / len(rows), 2),
               "mean_seconds_all_attempts": round(statistics.mean(elapsed), 3),
-              "median_seconds_all_attempts": round(statistics.median(elapsed), 3)}
+              "median_seconds_all_attempts": round(statistics.median(elapsed), 3),
+              "p95_seconds_all_attempts": round(percentile95(elapsed), 3)}
+    ttft = [r["ttft"] for r in rows if r.get("ttft") is not None]
+    if ttft:
+        result["ttft"] = {"samples": len(ttft), "mean_seconds": round(statistics.mean(ttft), 3),
+                          "median_seconds": round(statistics.median(ttft), 3), "p95_seconds": round(percentile95(ttft), 3)}
     successful = [r["seconds"] for r in rows if r["passed"]]
     if successful:
         result["mean_seconds_successful"] = round(statistics.mean(successful), 3)
@@ -118,7 +130,10 @@ def run():
     parser = argparse.ArgumentParser()
     parser.add_argument("--skip-web", action="store_true")
     parser.add_argument("--repeats", type=int, choices=(1, 2, 3), default=1)
+    parser.add_argument("--stream", action="store_true", help="Use /chat/stream for text cases; vision stays non-streamed.")
+    parser.add_argument("--output-dir", type=Path, default=ROOT, help="Writable report directory, e.g. /tmp in Docker.")
     args = parser.parse_args()
+    args.output_dir.mkdir(parents=True, exist_ok=True)
     pdf = ROOT / "tests" / "fixtures" / "atlas_test.pdf"
     if not pdf.is_file():
         raise SystemExit("Missing bundled tests/fixtures/atlas_test.pdf. Restore it from the repository.")
@@ -152,6 +167,30 @@ def run():
                 os.environ["ATLAS_RAG_LEGACY_ONLY"] = original_legacy_only
 
 
+def parse_stream_result(text):
+    assembled = ''
+    final = None
+    for line in text.splitlines():
+        event = json.loads(line)
+        if final is not None:
+            raise ValueError('Unexpected event after completion')
+        kind = event.get('type')
+        if kind == 'delta':
+            assembled += event['text']
+        elif kind == 'reset':
+            assembled = ''
+        elif kind == 'error':
+            raise ValueError('Benchmark stream failed')
+        elif kind == 'done':
+            final = event
+    if final is None or final.get('status') != 'success' or final.get('response') != assembled:
+        raise ValueError('Incomplete benchmark stream')
+    ttft, total = final.get('ttft'), final.get('response_time')
+    if not isinstance(ttft, (int, float)) or not isinstance(total, (int, float)) or not 0 <= ttft <= total:
+        raise ValueError('Invalid benchmark timing')
+    return final
+
+
 def execute(args):
     model = get_model()
     registry = main.tool_registry
@@ -182,15 +221,23 @@ def execute(args):
                     answer = ""
                     error = None
                     status = None
+                    ttft = None
                     try:
                         if kind:
                             response = http.post("/vision", data={"message": prompt},
                                 files={"image": ("benchmark.png", image_bytes(kind), "image/png")})
                         else:
-                            response = http.post("/chat", json={"message": prompt})
+                            response = http.post("/chat/stream" if args.stream else "/chat", json={"message": prompt})
                         status = response.status_code
                         if status == 200:
-                            answer = response.json().get("response", "")
+                            if args.stream and not kind:
+                                payload = parse_stream_result(response.text)
+                                ttft = payload.get("ttft")
+                            else:
+                                payload = response.json()
+                            if payload.get("status") != "success":
+                                raise ValueError("Incomplete benchmark response")
+                            answer = payload.get("response", "")
                             if not isinstance(answer, str):
                                 answer = ""
                         else:
@@ -207,12 +254,12 @@ def execute(args):
                         answer_ok = official_source(answer, events, expected)
                     else:
                         answer_ok = numeric_or_exact(answer, expected)
-                    passed = status == 200 and answer_ok and tool_ok is not False and tool_result_ok
+                    passed = status == 200 and error is None and answer_ok and tool_ok is not False and tool_result_ok
                     row = {"case": case, "repeat": rep, "category": category, "expected": expected,
                            "expected_tool": expected_tool, "called_tools": called,
                            "tool_selection_correct": tool_ok, "tool_result_ok": tool_result_ok,
                            "answer_correct": answer_ok, "passed": passed,
-                           "seconds": elapsed, "http_status": status, "error": error,
+                           "seconds": elapsed, "ttft": ttft, "http_status": status, "error": error,
                            "answer": answer}
                     rows.append(row)
                     print(f"[{'PASS' if passed else 'FAIL'}] {case} | {elapsed:.3f}s | tools={called} | {error or ''}", flush=True)
@@ -224,18 +271,20 @@ def execute(args):
     tool_rows = [r for r in rows if r["expected_tool"] is not None]
     correct = sum(r["tool_selection_correct"] is True for r in tool_rows)
     report = {"timestamp_utc": datetime.now(timezone.utc).isoformat(),
-              "model": model,
-              "method": "In-process FastAPI TestClient; real Gemini; fresh history per case; temporary RAG index built before timing; cold cloud calls included; exact-answer and citation checks.",
+              "model": model, "mode": "stream" if args.stream else "sync",
+              "repeats": args.repeats, "skip_web": args.skip_web,
+              "runtime": {"python": platform.python_version(), "platform": platform.platform()},
+              "method": "In-process FastAPI TestClient; real Gemini; fresh history per case; temporary RAG index built before timing; first and warm calls included; exact-answer and citation checks. TTFT is server-reported final-round first text, not browser latency.",
               "overall": summarize(rows),
               "tool_selection": {"correct": correct, "total": len(tool_rows), "percent": round(100 * correct / len(tool_rows), 2)},
               "categories": {c: summarize([r for r in rows if r["category"] == c]) for c in sorted({r["category"] for r in rows})},
               "results": rows}
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
-    output = ROOT / f"benchmark_results_{stamp}.json"
+    output = args.output_dir / f"benchmark_results_{stamp}.json"
     output.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print("\n=== ATLAS BENCHMARK SUMMARY ===")
     print(json.dumps({k: report[k] for k in ("overall", "tool_selection", "categories")}, indent=2))
-    print(f"\nFull report: {output.name}")
+    print(f"\nFull report: {output.resolve()}")
 
 
 if __name__ == "__main__":

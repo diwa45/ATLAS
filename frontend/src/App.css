@@ -145,3 +145,6 @@
 .control-memory-list { max-height:350px; overflow:auto; }
 .control-activity { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:8px; border-top:1px solid var(--line); padding:7px 0; font-size:11px; overflow-wrap:anywhere; }
 .control-error { color:var(--danger); }
+
+/* Locally bundled KaTeX; wide equations scroll rather than stretch the workspace. */
+.markdown-body .katex-display { overflow-x:auto; overflow-y:hidden; padding:4px 0; }

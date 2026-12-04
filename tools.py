@@ -2,7 +2,8 @@ import os
 import platform
 import subprocess
 import psutil
-from datetime import datetime
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pathlib import Path
 
 
@@ -13,10 +14,20 @@ def is_container():
 
 def get_datetime():
     """Returns the current local date and time."""
+    zone = os.environ.get("ATLAS_TZ") or (os.environ.get("TZ", "UTC") if is_container() else None)
+    if zone:
+        try:
+            now = datetime.now(timezone.utc).astimezone(ZoneInfo(zone))
+        except (ZoneInfoNotFoundError, ValueError):
+            return {"error": "Invalid or unavailable time zone. Configure ATLAS_TZ."}
+    else:
+        now = datetime.now().astimezone()
     return {
-        "date": datetime.now().strftime("%Y-%m-%d"),
-        "time": datetime.now().strftime("%H:%M:%S"),
-        **({"timezone": os.environ.get("TZ", "UTC")} if is_container() else {})
+        "date": now.strftime("%Y-%m-%d"),
+        "time": now.strftime("%H:%M:%S"),
+        "timezone": zone or now.tzname(),
+        "utc_offset": now.strftime("%z"),
+        "iso_datetime": now.isoformat(timespec="seconds"),
     }
 
 

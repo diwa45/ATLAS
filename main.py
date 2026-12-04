@@ -154,7 +154,15 @@ def run_agent(user_input, conversation_history=None):
             discard_proposals()
             return "No response received from the model."
 
-        content = response.candidates[0].content
+        candidate = response.candidates[0]
+        finish = getattr(candidate, "finish_reason", None)
+        finish = getattr(finish, "value", finish)
+        # A truncated/filtered response must never authorize a tool call.
+        # Older/mock provider objects may omit the finish reason.
+        if finish is not None and finish != "STOP":
+            discard_proposals()
+            return "Model response did not finish successfully. No pending action was published."
+        content = candidate.content
 
         if content is None:
             discard_proposals()

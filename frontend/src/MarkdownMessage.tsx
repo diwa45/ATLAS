@@ -2,6 +2,8 @@ import { useRef } from 'react'
 import type { ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
 import rehypeHighlight from 'rehype-highlight'
 import { CopyButton } from './CopyButton'
 import { safeExternalUrl } from './safeExternalUrl'
@@ -16,7 +18,7 @@ function CodeBlock({ children, french }: { children: ReactNode; french: boolean 
 
 export default function MarkdownMessage({ content, french = false }: { content: string; french?: boolean }) {
   return <div className="markdown-body">
-    <Markdown skipHtml remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]}
+    <Markdown skipHtml remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeKatex, { trust: false, maxExpand: 100, maxSize: 20 }], rehypeHighlight]}
       urlTransform={(url, key) => key === 'href' ? safeExternalUrl(url) ?? '' : ''}
       components={{
         a: ({ href, children }) => {

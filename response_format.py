@@ -77,7 +77,14 @@ _INLINE_MATH = re.compile(
 _BOLD_MARKERS = re.compile(r"(?<!\d)\*\*|\*\*(?!\d)|__")
 
 
+# Translate only simple numeric inline LaTeX, not currency, code or arbitrary TeX.
+_LATEX_NUMERIC = re.compile(r"(?<![\\$])\$([\d \t.,+*/^=<>−-]*(?:\\(?:times|cdot|div|leq|geq)\b[\d \t.,+*/^=<>−-]*)+)\$(?!\$)")
+_LATEX_SYMBOLS = {"times": "×", "cdot": "×", "div": "÷", "leq": "≤", "geq": "≥"}
+
+
 def _math_for_speech(text: str, language: str) -> str:
+    text = _LATEX_NUMERIC.sub(lambda match: re.sub(
+        r"\\(times|cdot|div|leq|geq)\b", lambda op: _LATEX_SYMBOLS[op.group(1)], match.group(1)), text)
     words = _MATH_OPERATORS["en" if language.lower().startswith("en") else "fr"]
     text = _NUMERIC_OP.sub(lambda match: " " + words[match.group().strip()] + " ", text)
     text = _VARIABLE_EQUAL.sub(lambda match: match.group(1) + " " + words["="] + " ", text)

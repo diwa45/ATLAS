@@ -18,6 +18,12 @@ from response_format import format_response
 from vision import analyze_image, InvalidImage, MAX_IMAGE_BYTES
 
 app = FastAPI(
+        telemetry={
+        "tracing": False,
+        "metrics": False,
+        "logs": False,
+        "auto_configure": False,
+    },
     title="ATLAS AI Agent",
     description="Autonomous Task and Language Assistance System",
     version="1.0.0"
@@ -43,7 +49,7 @@ class ChatRequest(BaseModel):
     language: Literal["fr-CA", "en-US"] = "fr-CA"
     conversation_id: UUID | None = None
     save_history: bool = False
-    plan_only: bool = False
+    plan_only: StrictBool = False
 
 
 class RenameRequest(BaseModel):
@@ -295,6 +301,7 @@ def chat(data: ChatRequest, request: Request):
             context = conversation_context(data.conversation_id)
             with controls.controlled_turn(data.message, data.plan_only) as turn, capture_document_sources() as document_sources:
                 answer = run_agent(data.message, conversation_history=context)
+            answer += controls.blocked_action_notice(turn, data.language)
             formatted = format_response(answer, data.language)
             formatted["sources"].extend(document_sources)
             if data.save_history or data.conversation_id:
@@ -351,6 +358,15 @@ def chat_stream(data: ChatRequest, request: Request):
         answer = "".join(answer_parts)
         if not answer.strip() or first_text is None:
             raise RuntimeError("Empty final answer.")
+        notice = controls.blocked_action_notice(turn, data.language)
+        if notice:
+            # Preserve the NDJSON invariant: final text equals the emitted deltas.
+            # Bound the combined response to the existing client limit.
+            if len(answer) + len(notice) > 200_000:
+                raise RuntimeError("Output limit exceeded.")
+            check_cancelled(cancelled)
+            emit({"type": "delta", "text": notice})
+            answer += notice
         formatted = format_response(answer, data.language)
         formatted["sources"].extend(document_sources)
         check_cancelled(cancelled)

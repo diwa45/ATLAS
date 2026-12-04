@@ -32,3 +32,10 @@ test_results.txt
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Local quality reports
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+quality_reports/

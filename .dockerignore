@@ -8,6 +8,7 @@
 !agent_control.py
 !api.py
 !benchmark_atlas.py
+!benchmark_controls.py
 !database.py
 !conversations.py
 !document_store.py

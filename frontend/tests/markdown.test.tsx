@@ -32,3 +32,19 @@ test('does not execute model HTML or load remote images', () => {
   assert.doesNotMatch(html, /<script|<img|src=/)
   assert.match(html, /External image not loaded/)
 })
+
+test('renders inline and display LaTeX', () => {
+  const html = render('Result: $125 \\times 48 = 6000$\n\n$$\n\\frac{1}{2}\n$$')
+  assert.match(html, /katex/)
+  assert.match(html, /<math/)
+  assert.match(html, /katex-display/)
+})
+test('untrusted math cannot embed a remote image or a javascript link', () => {
+  const html = render('$\\href{javascript:alert(1)}{click}$\n\n$\\includegraphics{https://example.org/track.png}$')
+  assert.doesNotMatch(html, /<img|href="javascript:|src="https:/)
+})
+test('fenced code preserves literal dollar math', () => {
+  const html = render('```text\n$x$\n```')
+  assert.doesNotMatch(html, /class="katex/)
+  assert.match(html, /\$x\$/)
+})

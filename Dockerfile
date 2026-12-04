@@ -18,6 +18,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY requirements-docker.txt ./
 # Install the CPU wheel from the official PyTorch index first.
+RUN python -m pip install --no-cache-dir --upgrade pip==26.3 setuptools==84.2.1
+
 RUN python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 \
     && python -m pip install --no-cache-dir -r requirements-docker.txt \
     && python -m pip check

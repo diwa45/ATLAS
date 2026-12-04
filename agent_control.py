@@ -134,13 +134,36 @@ def _words(text):
     return set(re.findall(r'[^\W_]+', text)) - {'the','and','for','with','what','your','my','this','that','dans','les','des','une','mon','mes','pour','avec','quel','quelle','est','sur','que','moi','vous','ton','tes','ses'}
 
 
+# Deliberately small, reviewable bilingual vocabulary; not semantic search.
+# Generic preference words are not evidence of relevance by themselves.
+_MEMORY_ALIASES = {
+    'langage': 'language', 'langages': 'language', 'languages': 'language',
+    'programmation': 'programming', 'programmer': 'programming',
+    'coding': 'programming', 'coder': 'programming',
+    'editeur': 'editor', 'editeurs': 'editor', 'editors': 'editor',
+    'projet': 'project', 'projets': 'project', 'projects': 'project',
+    'langue': 'spokenlanguage', 'langues': 'spokenlanguage',
+    'boisson': 'drink', 'boissons': 'drink', 'drinks': 'drink',
+    'couleur': 'color', 'couleurs': 'color', 'colour': 'color',
+    'ville': 'city', 'villes': 'city', 'cities': 'city',
+}
+_GENERIC_MEMORY_TERMS = {'favorite', 'favourite', 'preferred', 'prefer', 'prefere',
+                         'preferee', 'preferes', 'preferees', 'preference', 'preferences', 'favori',
+                         'saved', 'enregistre', 'enregistree', 'memory', 'memoire', 'code'}
+
+
+def memory_terms(text):
+    return {_MEMORY_ALIASES.get(word, word) for word in _words(text)
+            if len(word) >= 3 and word not in _GENERIC_MEMORY_TERMS}
+
+
 def relevant_memories(message):
-    terms = {w for w in _words(message) if len(w) >= 3}
+    terms = memory_terms(message)
     ranked = []
     for item in memory_values():
         if len(item['key']) > 120 or len(item['value']) > 500 or SECRET.search(item['key'] + ' ' + item['value']):
             continue
-        score = len(terms & _words(item['key'])) * 3 + len(terms & _words(item['value']))
+        score = len(terms & memory_terms(item['key'])) * 3 + len(terms & memory_terms(item['value']))
         if score:
             ranked.append((score, item))
     ranked.sort(key=lambda pair: (-pair[0], pair[1]['key']))
@@ -156,6 +179,7 @@ class Turn:
     proposals: list = field(default_factory=list)
     private_data: bool = False
     tool_calls: int = 0
+    blocked_mutations: set = field(default_factory=set)
 
 
 _turn = ContextVar('atlas_control_turn', default=None)
@@ -188,7 +212,13 @@ def contextual_part():
         return None
     sections = []
     if turn.plan_only:
-        sections.append('ATLAS plan-only mode: provide a concrete numbered plan, dependencies, and proposed tools; you may use permitted read-only tools to gather facts, but do not propose or execute any changes. No work is scheduled.')
+        sections.append(
+            'ATLAS plan-only mode: this is planning with permitted read-only execution, not a dry run of read-only tasks. '
+            'Execute explicitly requested permitted read-only tools now and incorporate their actual results into the plan. '
+            'Do not merely describe a requested read-only tool call. If a requested tool is blocked or fails, report that instead. '
+            'Provide a concrete numbered plan and dependencies. Never call mutating tools or create action proposals in this mode. '
+            'Describe any requested state changes only as future manual steps; none are scheduled or awaiting approval.'
+        )
     if turn.settings['suggest_memory'] and not turn.plan_only:
         sections.append('ATLAS setting: suggest_memory enabled. You may propose a durable non-sensitive user preference or project using save_memory. Never propose fictional, temporary or inferred facts. Confirmation is required.')
     if turn.memories:
@@ -276,6 +306,26 @@ def resolve_action(action_id, approved):
         return {'status': 'failed'}
 
 
+def _blocked(name, turn, reason):
+    if turn is not None and name in MUTATING:
+        turn.blocked_mutations.add(name)
+    audit(name, 'blocked')
+    return {'status': 'blocked', 'error': reason,
+            'message': 'This call was blocked. No action was executed or proposed by this call.'}
+
+
+def blocked_action_notice(turn, language):
+    """Deterministic status for blocked calls, independent of model wording."""
+    if not turn.blocked_mutations:
+        return ''
+    names = ', '.join(sorted(turn.blocked_mutations))
+    if language == 'fr-CA':
+        return (f'\n\n**Statut vérifié par ATLAS :** appel(s) bloqué(s) : {names}. '
+                'Ces appels n’ont créé aucune proposition et n’ont exécuté aucune action.')
+    return (f'\n\n**ATLAS verified status:** blocked call(s): {names}. '
+            'These calls did not create a proposal or execute an action.')
+
+
 def dispatch(name, arguments, rag_turn):
     """Central tool authorization used by sync and streamed Gemini calls."""
     turn = _turn.get()
@@ -286,21 +336,19 @@ def dispatch(name, arguments, rag_turn):
     if (not function or name not in READ_ONLY | MUTATING or name in blocked or (turn and turn.tool_calls > 12)
             or (rag_turn and name not in ('search_documents','search_web'))
             or (turn and (turn.private_data or turn.proposals) and name == 'search_web')):
-        audit(name, 'blocked')
-        return {'error': 'Tool blocked by ATLAS permissions, retrieval/privacy guard or execution limit.'}
+        return _blocked(name, turn, 'Tool blocked by ATLAS permissions, retrieval/privacy guard or execution limit.')
+    if name == 'search_web' and SECRET.search(str(arguments.get('query', ''))):
+        return _blocked(name, turn, 'Potential credential or secret in web query.')
     if name in MUTATING:
         if turn is None or turn.plan_only:
-            audit(name, 'blocked')
-            return {'error': 'Plan-only mode or non-interactive session: state-changing actions are blocked.'}
+            return _blocked(name, turn, 'Plan-only mode or non-interactive session: state-changing actions are blocked.')
         try:
             args = _action_arguments(name, arguments)
         except ControlError:
-            audit(name, 'blocked')
-            return {'error': 'Action arguments rejected.'}
+            return _blocked(name, turn, 'Action arguments rejected.')
         if not any(p['tool'] == name and p['arguments'] == args for p in turn.proposals):
             if len(turn.proposals) >= 4:
-                audit(name, 'blocked')
-                return {'error': 'Action proposal limit reached.'}
+                return _blocked(name, turn, 'Action proposal limit reached.')
             turn.proposals.append({'id': str(uuid4()), 'tool': name, 'arguments': args})
             audit(name, 'proposed')
         return {'status': 'confirmation_required', 'message': 'Not executed. User must approve exact action in ATLAS controls after the response.'}
