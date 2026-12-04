@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "tsx --tsconfig tsconfig.test.json --test tests/markdown.test.tsx"
+    "test": "tsx --tsconfig tsconfig.test.json --test tests/markdown.test.tsx tests/chatStream.test.ts"
   },
   "dependencies": {
     "lucide-react": "^1.84.0",

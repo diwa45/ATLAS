@@ -12,6 +12,8 @@
 !document_store.py
 !gemini_provider.py
 !main.py
+!stream_agent.py
+!stream_transport.py
 !memory.py
 !productivity.py
 !rag.py

@@ -8,11 +8,11 @@ import { useAtlasVoice } from './useAtlasVoice'
 import { CopyButton } from './CopyButton'
 import { safeExternalUrl } from './safeExternalUrl'
 import DocumentLibrary from './DocumentLibrary'
+import { readChatStream } from './chatStream'
+import type { ChatResult, Conversation, Source } from './chatStream'
 import './App.css'
 
 const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
-
-type Source = { url?: string; title: string; kind?: 'document'; page?: number | null; document_id?: string }
 
 type Message = {
   role: 'user' | 'assistant'
@@ -20,8 +20,6 @@ type Message = {
   imageName?: string | null
   sources?: Source[]
 }
-
-type Conversation = { id: string; title: string; created_at: string; updated_at: string }
 
 async function historyRequest<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch('/api/conversations' + path, { cache: 'no-store', ...options })
@@ -49,6 +47,10 @@ function App() {
   })
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
+  const [streamText, setStreamText] = useState('')
+  const [activeTool, setActiveTool] = useState('')
+  const [ttft, setTtft] = useState<number | null>(null)
+  const [canStop, setCanStop] = useState(false)
   const [online, setOnline] = useState(false)
   const [toolCount, setToolCount] = useState(0)
   const [responseTime, setResponseTime] = useState<number | null>(null)
@@ -61,6 +63,9 @@ function App() {
   const fileRef = useRef<HTMLInputElement>(null)
   const busyRef = useRef(false)
   const historyRevision = useRef(0)
+  const streamController = useRef<AbortController | null>(null)
+
+  useEffect(() => () => streamController.current?.abort(), [])
 
   useEffect(() => {
     async function checkHealth() {
@@ -89,7 +94,7 @@ function App() {
 
   useEffect(() => {
     if (messages.length || loading) bottomRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'end' })
-  }, [messages, loading])
+  }, [messages, loading, streamText])
 
   useEffect(() => {
     if (!online) return
@@ -113,6 +118,8 @@ function App() {
     setSelectedImage(null)
     setImageError('')
     setRequestError('')
+    setStreamText('')
+    setActiveTool('')
   }
 
   async function openConversation(id: string) {
@@ -204,10 +211,16 @@ function App() {
     setImageError('')
     setRequestError('')
     setLoading(true)
+    setStreamText('')
+    setActiveTool('')
+    setTtft(null)
+    const controller = image ? null : new AbortController()
+    streamController.current = controller
+    setCanStop(!!controller)
     voice.stopSpeaking()
 
     try {
-      let response: Response
+      let data: ChatResult
       if (image) {
         const form = new FormData()
         form.append('message', message)
@@ -215,30 +228,48 @@ function App() {
         form.append('save_history', 'true')
         if (activeId) form.append('conversation_id', activeId)
         form.append('image', image)
-        response = await fetch('/api/vision', { method: 'POST', body: form })
+        const response = await fetch('/api/vision', { method: 'POST', body: form })
+        const body = await response.json()
+        if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Request failed.')
+        data = body as ChatResult
       } else {
-        response = await fetch('/api/chat', {
+        const response = await fetch('/api/chat/stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller?.signal,
           body: JSON.stringify({ message, language: voice.language, save_history: true, conversation_id: activeId })
         })
+        data = await readChatStream(response, {
+          delta: fragment => { setActiveTool(''); setStreamText(previous => previous + fragment) },
+          reset: () => setStreamText(''),
+          tool: setActiveTool,
+          working: () => setActiveTool(''),
+        })
       }
-      const data = await response.json()
-      if (!response.ok) {
-        throw new Error(typeof data.detail === 'string' ? data.detail : 'Request failed.')
-      }
+      // A done event confirms persistence. A stop just before done may race
+      // with the SQLite commit; the error message advises reopening history.
       if (data.conversation) { setActiveId(data.conversation.id); updateConversation(data.conversation) }
       setMessages(previous => [...previous, { role: 'assistant', content: data.response, sources: data.sources ?? [] }])
       setResponseTime(data.response_time)
+      setTtft(data.ttft ?? null)
+      setStreamText('')
       setRequestCount(previous => previous + 1)
       if (typeof data.speech_text === 'string') voice.speak(data.speech_text)
     } catch (error) {
-      // Failed exchanges are not saved in the transcript; restore the draft.
+      // Partial output is not a completed exchange. Check history before retrying:
+      // a disconnected request may have committed or executed a tool already.
       setMessages(previous => previous.slice(0, -1))
-      setRequestError(error instanceof Error ? error.message : 'Unable to contact ATLAS.')
+      setStreamText('')
+      setHistoryError(true)
+      setRequestError(controller?.signal.aborted
+        ? t('Génération arrêtée. Vérifie l’historique avant de réessayer ; une action déjà exécutée reste effective.', 'Generation stopped. Check history before retrying; completed actions are not undone.')
+        : t('Requête non confirmée. Vérifie l’historique avant de réessayer. ', 'Request not confirmed. Check history before retrying. ') + (error instanceof Error ? error.message : ''))
       if (image) setSelectedImage(image)
       setInput(message)
     } finally {
+      streamController.current = null
+      setCanStop(false)
+      setActiveTool('')
       setLoading(false)
       busyRef.current = false
     }
@@ -249,7 +280,7 @@ function App() {
     void sendMessage(input, selectedImage)
   }
 
-  const coreState = !online ? t('Hors ligne', 'Offline') : loading ? t('Analyse en cours', 'Processing') : voice.listening ? t('Écoute active', 'Listening') : voice.speaking ? t('Lecture vocale', 'Speaking') : t('Disponible', 'Ready')
+  const coreState = !online ? t('Hors ligne', 'Offline') : loading ? (activeTool ? t('Outil en cours', 'Running tool') : streamText ? t('Génération en cours', 'Generating') : t('Analyse en cours', 'Processing')) : voice.listening ? t('Écoute active', 'Listening') : voice.speaking ? t('Lecture vocale', 'Speaking') : t('Disponible', 'Ready')
   const commands = [
     { icon: Terminal, label: t('Écrire du code', 'Write code'), prompt: t('Écris une fonction Python qui vérifie si un nombre est premier.', 'Write a Python function that checks whether a number is prime.') },
     { icon: Cpu, label: t('État du système', 'System status'), prompt: t('Quelle est mon utilisation CPU ?', 'What is my CPU usage?') },
@@ -332,7 +363,9 @@ function App() {
                 {message.role === 'assistant' && <div className="message-actions"><CopyButton french={french} getText={() => message.content} /></div>}
               </div>
             </article>)}
-            {loading && <div className="message assistant"><div className="message-avatar"><Brain size={19} /></div><div className="message-main"><div className="message-label">ATLAS</div><p className="thinking" role="status"><span />{t('Analyse de ta demande…', 'Analyzing your request…')}</p></div></div>}
+            {loading && <div className="message assistant"><div className="message-avatar"><Brain size={19} /></div><div className="message-main"><div className="message-label">ATLAS</div>
+              {streamText ? <p className="stream-text">{streamText}<span className="stream-cursor" aria-hidden="true" /></p> : <p className="thinking" role="status"><span />{activeTool ? t('Exécution : ', 'Running: ') + activeTool : t('Analyse de ta demande…', 'Analyzing your request…')}</p>}
+            </div></div>}
             <div ref={bottomRef} />
           </div>
         </section>
@@ -352,7 +385,7 @@ function App() {
                 <div className="composer-tools">
                   <button type="button" className="tool-button" disabled={loading || voice.listening} onClick={() => voice.setLanguage(french ? 'en-US' : 'fr-CA')} aria-label={t('Passer en anglais', 'Switch to French')}>{french ? 'FR' : 'EN'}</button>
                   <button type="button" className={'tool-button ' + (voice.voiceEnabled ? 'active' : '')} aria-pressed={voice.voiceEnabled} disabled={loading} onClick={voice.toggleVoice} aria-label={t('Activer ou désactiver la voix', 'Toggle voice')}>{voice.voiceEnabled ? <Volume2 size={18}/> : <VolumeX size={18}/>}</button>
-                  <button type="submit" className="send-button" aria-label={t('Envoyer', 'Send')} disabled={!canSend || (!input.trim() && !selectedImage)}><Send size={19}/></button>
+                  {canStop ? <button type="button" className="send-button stop-button" aria-label={t('Arrêter la génération', 'Stop generation')} title={t('Arrêter la génération', 'Stop generation')} onClick={() => { streamController.current?.abort(); setCanStop(false) }}><span aria-hidden="true" /></button> : <button type="submit" className="send-button" aria-label={t('Envoyer', 'Send')} disabled={!canSend || (!input.trim() && !selectedImage)}><Send size={19}/></button>}
                 </div>
               </div>
             </form>
@@ -366,6 +399,7 @@ function App() {
         <h3 className="eyebrow">{t('CETTE SESSION', 'THIS SESSION')}</h3>
         <div className="metric"><span><Terminal size={16}/>{t('Outils', 'Tools')}</span><strong>{online ? toolCount : '—'}</strong></div>
         <div className="metric"><span><Zap size={16}/>{t('Dernière réponse', 'Last response')}</span><strong>{responseTime === null ? '—' : responseTime.toFixed(2) + ' s'}</strong></div>
+        <div className="metric"><span><Zap size={16}/>{t('Premier fragment', 'First text (TTFT)')}</span><strong>{ttft === null ? '—' : ttft.toFixed(2) + ' s'}</strong></div>
         <div className="metric"><span><Activity size={16}/>{t('Requêtes', 'Requests')}</span><strong>{requestCount}</strong></div>
         <div className="inspector-note"><Shield size={17}/><div><strong>{t('Local-first', 'Local-first')}</strong><p>{t('Interface et mémoire locales. Le modèle Gemini fonctionne dans le cloud.', 'Local interface and memory. Gemini runs in the cloud.')}</p></div></div>
       </aside>

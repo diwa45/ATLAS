@@ -5,6 +5,8 @@ from uuid import UUID
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request, Response, File, Form, UploadFile
+from stream_agent import stream_agent, check_cancelled
+from stream_transport import AgentStreamingResponse, stream_events
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -219,6 +221,51 @@ def chat(data: ChatRequest, request: Request):
             status_code=502,
             detail="ATLAS could not complete the request."
         )
+
+
+@app.post("/chat/stream")
+def chat_stream(data: ChatRequest, request: Request):
+    check_origin(request)
+    if not data.message.strip():
+        raise HTTPException(400, "Message cannot be empty.")
+    # Fail fast on invalid conversation IDs, then revalidate under the agent lock.
+    conversation_context(data.conversation_id)
+    start = time.perf_counter()
+
+    def work(cancelled, emit):
+        context = conversation_context(data.conversation_id)
+        answer_parts = []
+        first_text = None
+        emit({"type": "working"})
+        with capture_document_sources() as document_sources:
+            events = stream_agent(data.message, context, cancelled)
+            try:
+                for event in events:
+                    check_cancelled(cancelled)
+                    if event["type"] == "reset":
+                        answer_parts.clear()
+                        first_text = None
+                    elif event["type"] == "delta":
+                        if first_text is None:
+                            first_text = time.perf_counter() - start
+                        answer_parts.append(event["text"])
+                    emit(event)
+            finally:
+                events.close()
+        check_cancelled(cancelled)
+        answer = "".join(answer_parts)
+        if not answer.strip() or first_text is None:
+            raise RuntimeError("Empty final answer.")
+        formatted = format_response(answer, data.language)
+        formatted["sources"].extend(document_sources)
+        check_cancelled(cancelled)
+        if data.save_history or data.conversation_id:
+            formatted["conversation"] = save_exchange(data.conversation_id, data.message, formatted)
+        emit({"type": "done", **formatted, "status": "success",
+              "ttft": round(first_text, 3), "response_time": round(time.perf_counter() - start, 3)})
+
+    return AgentStreamingResponse(stream_events(work, agent_lock), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"})
 
 
 @app.post("/vision")

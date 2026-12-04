@@ -83,6 +83,41 @@ def record_document_sources(result):
             sources.append(source)
 
 
+def execute_tool_call(call, rag_turn):
+    name = call.name
+    arguments = dict(call.args or {})
+
+    print(f"\n[TOOL CALL] {name}")
+
+    function = tool_registry.get(name)
+
+    if rag_turn and name not in ("search_documents", "search_web"):
+        function = None
+
+    if function is None:
+        result = {"error": "Unauthorized tool."}
+    else:
+        try:
+            result = function(**arguments)
+        except Exception as error:
+            result = {"error": str(error)}
+
+    if name == "search_documents":
+        record_document_sources(result)
+
+    print(f"[TOOL RESULT] {name}: {'error' if isinstance(result, dict) and 'error' in result else 'completed'}")
+
+    part = types.Part.from_function_response(
+        name=name,
+        response=result
+    )
+
+    if call.id:
+        part.function_response.id = call.id
+
+    return part
+
+
 def run_agent(user_input, conversation_history=None):
     client, model = get_gemini()
     # Explicit transcript for HTTP requests; legacy in-memory history for CLI only.
@@ -133,37 +168,7 @@ def run_agent(user_input, conversation_history=None):
         tool_responses = []
 
         for call in calls:
-            name = call.name
-            arguments = dict(call.args or {})
-
-            print(f"\n[TOOL CALL] {name}")
-
-            function = tool_registry.get(name)
-
-            if rag_turn and name not in ("search_documents", "search_web"):
-                function = None
-
-            if function is None:
-                result = {"error": "Unauthorized tool."}
-            else:
-                try:
-                    result = function(**arguments)
-                except Exception as error:
-                    result = {"error": str(error)}
-
-            if name == "search_documents":
-                record_document_sources(result)
-
-            print(f"[TOOL RESULT] {name}: {'error' if isinstance(result, dict) and 'error' in result else 'completed'}")
-
-            part = types.Part.from_function_response(
-                name=name,
-                response=result
-            )
-
-            if call.id:
-                part.function_response.id = call.id
-
+            part = execute_tool_call(call, rag_turn)
             tool_responses.append(part)
 
         messages.append(
