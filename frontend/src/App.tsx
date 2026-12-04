@@ -7,11 +7,12 @@ import {
 import { useAtlasVoice } from './useAtlasVoice'
 import { CopyButton } from './CopyButton'
 import { safeExternalUrl } from './safeExternalUrl'
+import DocumentLibrary from './DocumentLibrary'
 import './App.css'
 
 const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
 
-type Source = { url: string; title: string }
+type Source = { url?: string; title: string; kind?: 'document'; page?: number | null; document_id?: string }
 
 type Message = {
   role: 'user' | 'assistant'
@@ -40,6 +41,7 @@ function App() {
   const [historyError, setHistoryError] = useState(false)
   const [requestError, setRequestError] = useState('')
   const [historyBusy, setHistoryBusy] = useState(false)
+  const [documentBusy, setDocumentBusy] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try { return localStorage.getItem('atlas-theme') === 'light' ? 'light' : 'dark' }
@@ -114,7 +116,7 @@ function App() {
   }
 
   async function openConversation(id: string) {
-    if (busyRef.current || voice.listening) return
+    if (busyRef.current || documentBusy || voice.listening) return
     busyRef.current = true
     setHistoryBusy(true)
     try {
@@ -129,7 +131,7 @@ function App() {
   }
 
   async function renameConversation(conversation: Conversation) {
-    if (busyRef.current || voice.listening) return
+    if (busyRef.current || documentBusy || voice.listening) return
     const title = window.prompt(t('Nouveau titre (120 caractères maximum)', 'New title (120 characters maximum)'), conversation.title)?.trim()
     if (!title || title.length > 120 || title === conversation.title) return
     busyRef.current = true
@@ -145,7 +147,7 @@ function App() {
   }
 
   async function deleteConversation(conversation: Conversation) {
-    if (busyRef.current || voice.listening) return
+    if (busyRef.current || documentBusy || voice.listening) return
     if (!window.confirm(t('Supprimer définitivement cette conversation ? La mémoire et les notes seront conservées.', 'Permanently delete this conversation? Saved memory and notes will be kept.'))) return
     busyRef.current = true
     setHistoryBusy(true)
@@ -160,7 +162,7 @@ function App() {
   }
 
   async function refreshHistory() {
-    if (busyRef.current || voice.listening) return
+    if (busyRef.current || documentBusy || voice.listening) return
     busyRef.current = true
     setHistoryBusy(true)
     try {
@@ -192,7 +194,7 @@ function App() {
     const message = text.trim() || (image
       ? (voice.language === 'fr-CA' ? 'Décris cette image.' : 'Describe this image.')
       : '')
-    if (!message || busyRef.current || !online || voice.listening) return
+    if (!message || busyRef.current || documentBusy || !online || voice.listening) return
     busyRef.current = true
     setMessages(previous => [...previous, {
       role: 'user', content: message, imageName: image?.name
@@ -254,13 +256,13 @@ function App() {
     { icon: Database, label: t('Consulter mes notes', 'Review my notes'), prompt: t('Affiche mes notes enregistrées.', 'Show my saved notes.') },
     { icon: Activity, label: t('Faire un calcul', 'Calculate'), prompt: t('Calcule 147 * 28.', 'Calculate 147 * 28.') },
   ]
-  const canSend = online && !loading && !historyBusy && !voice.listening
-  const historyDisabled = loading || historyBusy || voice.listening || !online
+  const canSend = online && !loading && !historyBusy && !documentBusy && !voice.listening
+  const historyDisabled = loading || historyBusy || documentBusy || voice.listening || !online
   const filteredConversations = conversations.filter(item => item.title.toLocaleLowerCase().includes(historySearch.trim().toLocaleLowerCase()))
   const activeTitle = conversations.find(item => item.id === activeId)?.title
 
   function clearConversation() {
-    if (busyRef.current || voice.listening) return
+    if (busyRef.current || documentBusy || voice.listening) return
     resetDraft()
     setMessages([])
     setActiveId(null)
@@ -271,7 +273,7 @@ function App() {
     <div className="atlas-app" data-theme={theme}>
       <aside className={'sidebar' + (sidebarOpen ? ' sidebar-open' : '')}>
         <div className="brand"><span className="brand-mark"><Brain size={23} /></span><div><h1>atlas<span>.</span></h1><small>PERSONAL AI WORKSPACE</small></div></div>
-        <button type="button" className="new-chat" disabled={loading || historyBusy || voice.listening} onClick={clearConversation} title={t('Crée une conversation indépendante.', 'Starts a separate conversation.')}><Plus size={18} /> {t('Nouvelle conversation', 'New conversation')}</button>
+        <button type="button" className="new-chat" disabled={loading || historyBusy || documentBusy || voice.listening} onClick={clearConversation} title={t('Crée une conversation indépendante.', 'Starts a separate conversation.')}><Plus size={18} /> {t('Nouvelle conversation', 'New conversation')}</button>
         <button type="button" className="history-close" onClick={() => setSidebarOpen(false)} aria-label={t('Fermer l’historique', 'Close history')}><X size={18}/></button>
         <section className="sidebar-section history-section" aria-label={t('Historique', 'History')}>
           <h2>{t('CONVERSATIONS', 'CONVERSATIONS')}</h2>
@@ -284,6 +286,7 @@ function App() {
             <button type="button" className="history-action" disabled={historyDisabled} title={t('Supprimer', 'Delete')} aria-label={t('Supprimer ', 'Delete ') + conversation.title} onClick={() => void deleteConversation(conversation)}><X size={13}/></button>
           </div>)}</div>
         </section>
+        <DocumentLibrary french={french} online={online} disabled={loading || historyBusy || voice.listening} onBusy={setDocumentBusy} />
         <section className="sidebar-section">
           <h2>{t('RACCOURCIS', 'QUICK ACTIONS')}</h2>
           {commands.map(({ icon: Icon, label, prompt }) => <button key={label} type="button" className="side-action" disabled={!canSend || !!selectedImage} onClick={() => void sendMessage(prompt)}><Icon size={17} />{label}</button>)}
@@ -321,7 +324,8 @@ function App() {
                 <div className="message-label">{message.role === 'assistant' ? 'ATLAS' : t('Toi', 'You')}</div>
                 {message.imageName && <div className="image-message"><ImagePlus size={15} />{message.imageName}</div>}
                 {message.role === 'assistant' ? <Suspense fallback={<p className="markdown-loading" role="status">{t('Mise en forme de la réponse…', 'Formatting the response…')}</p>}><MarkdownMessage content={message.content} french={french} /></Suspense> : <p className="user-content">{message.content}</p>}
-                {!!message.sources?.length && <details className="response-sources"><summary><ChevronDown size={15} />{t('Liens de la réponse', 'Links in response')} ({message.sources.length})</summary><ul>{message.sources.map(source => {
+                {!!message.sources?.length && <details className="response-sources"><summary><ChevronDown size={15} />{t('Sources et passages retrouvés', 'Sources and retrieved passages')} ({message.sources.length})</summary><ul>{message.sources.map(source => {
+                  if (source.kind === 'document') return <li key={`${source.document_id || source.title}:${source.page ?? 'text'}`}><span>{source.title}{source.page != null ? ` — ${t('page', 'page')} ${source.page}` : ''}</span></li>
                   const url = safeExternalUrl(source.url)
                   return url ? <li key={source.url}><a href={url} target="_blank" rel="noopener noreferrer">{source.title}</a></li> : null
                 })}</ul></details>}
@@ -337,13 +341,13 @@ function App() {
             {selectedImage && <div className="image-attachment"><ImagePlus size={18}/><span>{selectedImage.name}</span><button type="button" className="icon-button" aria-label={t('Retirer l’image', 'Remove image')} onClick={() => setSelectedImage(null)} disabled={loading}><X size={16}/></button><small>{t('Cette image sera envoyée à Gemini.', 'This image will be sent to Gemini.')}</small></div>}
             {requestError && <p className="voice-error" role="alert">{requestError}</p>}{imageError && <p className="voice-error" role="alert">{imageError}</p>}{voice.voiceError && <p className="voice-error" role="alert">{voice.voiceError}</p>}
             <form onSubmit={handleSubmit}>
-              <textarea rows={2} value={input} onChange={event => setInput(event.target.value)} aria-label={t('Ton message', 'Your message')} placeholder={selectedImage ? t('Pose une question sur cette image…', 'Ask about this image…') : t('Écris ta demande à ATLAS…', 'Ask ATLAS anything…')} disabled={loading || historyBusy || !online} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (canSend) void sendMessage(input, selectedImage) } }} />
+              <textarea rows={2} value={input} onChange={event => setInput(event.target.value)} aria-label={t('Ton message', 'Your message')} placeholder={selectedImage ? t('Pose une question sur cette image…', 'Ask about this image…') : t('Écris ta demande à ATLAS…', 'Ask ATLAS anything…')} disabled={loading || historyBusy || documentBusy || !online} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (canSend) void sendMessage(input, selectedImage) } }} />
               <div className="composer-toolbar">
                 <div className="composer-tools">
                   <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseImage} hidden />
-                  <button type="button" className="tool-button" aria-label={t('Joindre une image', 'Attach image')} disabled={loading || historyBusy || !online || voice.listening} onClick={() => fileRef.current?.click()} title={t('Choisir une image non confidentielle à envoyer à Gemini', 'Choose a non-confidential image to send to Gemini')}><ImagePlus size={18}/><span>Image</span></button>
-                  <button type="button" className={'tool-button ' + (voice.listening ? 'active' : '')} aria-label={voice.listening ? t('Arrêter le micro', 'Stop microphone') : t('Microphone', 'Microphone')} disabled={loading || historyBusy || !online} onClick={() => voice.listening ? voice.stopListening() : voice.listen(text => setInput(text))}>{voice.listening ? <MicOff size={18}/> : <Mic size={18}/>}<span>Micro</span></button>
-                  <button type="button" className="tool-button wake-button" aria-label="Hey Atlas" disabled={loading || historyBusy || !online || voice.listening} onClick={() => voice.listen(text => setInput(text), true)}><Radio size={18}/><span>Hey Atlas</span></button>
+                  <button type="button" className="tool-button" aria-label={t('Joindre une image', 'Attach image')} disabled={loading || historyBusy || documentBusy || !online || voice.listening} onClick={() => fileRef.current?.click()} title={t('Choisir une image non confidentielle à envoyer à Gemini', 'Choose a non-confidential image to send to Gemini')}><ImagePlus size={18}/><span>Image</span></button>
+                  <button type="button" className={'tool-button ' + (voice.listening ? 'active' : '')} aria-label={voice.listening ? t('Arrêter le micro', 'Stop microphone') : t('Microphone', 'Microphone')} disabled={loading || historyBusy || documentBusy || !online} onClick={() => voice.listening ? voice.stopListening() : voice.listen(text => setInput(text))}>{voice.listening ? <MicOff size={18}/> : <Mic size={18}/>}<span>Micro</span></button>
+                  <button type="button" className="tool-button wake-button" aria-label="Hey Atlas" disabled={loading || historyBusy || documentBusy || !online || voice.listening} onClick={() => voice.listen(text => setInput(text), true)}><Radio size={18}/><span>Hey Atlas</span></button>
                 </div>
                 <div className="composer-tools">
                   <button type="button" className="tool-button" disabled={loading || voice.listening} onClick={() => voice.setLanguage(french ? 'en-US' : 'fr-CA')} aria-label={t('Passer en anglais', 'Switch to French')}>{french ? 'FR' : 'EN'}</button>

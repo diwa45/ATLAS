@@ -79,3 +79,15 @@ def test_non_retrieval_tool_keeps_normal_configuration(monkeypatch):
     assert len(configs) == 2
     assert all(c is main.config for c in configs)
     assert main.history
+
+
+def test_document_sources_are_collected_from_tool_not_model(monkeypatch):
+    monkeypatch.setitem(main.tool_registry, 'search_documents', lambda query: {
+        'results': [{'source':'actual.pdf', 'page':2, 'text':'fact'}, {'source':'actual.pdf', 'page':2, 'text':'second passage'}]
+    })
+    install_fake_model(monkeypatch, [tool_response('search_documents', query='fact'), text_response('Answer cites invented.pdf')])
+    with main.capture_document_sources() as sources:
+        assert main.run_agent('Find fact') == 'Answer cites invented.pdf'
+    assert sources == [{'kind':'document','title':'actual.pdf','page':2}]
+    with main.capture_document_sources() as other:
+        assert other == []

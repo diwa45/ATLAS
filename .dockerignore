@@ -9,6 +9,7 @@
 !benchmark_atlas.py
 !database.py
 !conversations.py
+!document_store.py
 !gemini_provider.py
 !main.py
 !memory.py

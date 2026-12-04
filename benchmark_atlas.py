@@ -2,6 +2,7 @@
 Run from project root: python benchmark_atlas.py [--skip-web] [--repeats 2]
 """
 import argparse
+import os
 from datetime import datetime, timezone
 from io import BytesIO
 import json
@@ -124,8 +125,10 @@ def run():
     print("Using the bundled synthetic atlas_test.pdf only. No private data.")
     print("Live Gemini calls may consume free-tier quota. Each case starts with empty chat history.")
     original_docs, original_index = rag.DOCUMENTS_DIR, rag.INDEX_PATH
+    original_legacy_only = os.environ.get("ATLAS_RAG_LEGACY_ONLY")
     with TemporaryDirectory(prefix="atlas_benchmark_") as directory:
         try:
+            os.environ["ATLAS_RAG_LEGACY_ONLY"] = "1"
             rag.DOCUMENTS_DIR = Path(directory) / "documents"
             rag.DOCUMENTS_DIR.mkdir()
             rag.INDEX_PATH = Path(directory) / "rag_index.json"
@@ -137,6 +140,10 @@ def run():
             execute(args)
         finally:
             rag.DOCUMENTS_DIR, rag.INDEX_PATH = original_docs, original_index
+            if original_legacy_only is None:
+                os.environ.pop("ATLAS_RAG_LEGACY_ONLY", None)
+            else:
+                os.environ["ATLAS_RAG_LEGACY_ONLY"] = original_legacy_only
 
 
 def execute(args):

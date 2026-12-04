@@ -2,12 +2,14 @@ import time
 from threading import Lock
 from typing import Literal
 from uuid import UUID
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request, Response, File, Form, UploadFile
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from main import run_agent, tool_registry
+from main import run_agent, tool_registry, capture_document_sources
+import document_store as documents
 import conversations as chats
 from response_format import format_response
 from vision import analyze_image, InvalidImage, MAX_IMAGE_BYTES
@@ -104,6 +106,60 @@ def conversation_delete(conversation_id: UUID, request: Request):
     return {"status": "deleted"}
 
 
+@app.get("/documents")
+def document_list(request: Request, response: Response):
+    check_origin(request)
+    response.headers["Cache-Control"] = "no-store"
+    return {"documents": documents.list_documents()}
+
+
+@app.post("/documents", status_code=201)
+def document_import(request: Request, file: UploadFile = File(...)):
+    try:
+        check_origin(request)
+        if file.content_type not in ("application/pdf", "application/octet-stream"):
+            raise HTTPException(415, "Only PDF files are supported.")
+        raw = file.file.read(documents.MAX_PDF_BYTES + 1)
+        if len(raw) > documents.MAX_PDF_BYTES:
+            raise HTTPException(413, "PDF exceeds 20 MiB.")
+        with agent_lock:
+            return documents.import_pdf(raw, file.filename or "")
+    except documents.DuplicateDocument as error:
+        raise HTTPException(409, str(error)) from None
+    except documents.InvalidDocument as error:
+        raise HTTPException(400, str(error)) from None
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(502, "PDF indexing failed. Check the local embedding model.") from None
+    finally:
+        file.file.close()
+
+
+@app.get("/documents/{document_id}/file")
+def document_download(document_id: UUID, request: Request):
+    check_origin(request)
+    try:
+        name, raw = documents.get_pdf(str(document_id))
+    except documents.DocumentNotFound:
+        raise HTTPException(404, "Document not found.") from None
+    return Response(raw, media_type="application/pdf", headers={
+        "Content-Disposition": "attachment; filename*=UTF-8''" + quote(name, safe=""),
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+    })
+
+
+@app.delete("/documents/{document_id}")
+def document_delete(document_id: UUID, request: Request):
+    check_origin(request)
+    with agent_lock:
+        try:
+            documents.delete_document(str(document_id))
+        except documents.DocumentNotFound:
+            raise HTTPException(404, "Document not found.") from None
+    return {"status": "deleted"}
+
+
 @app.get("/")
 def home():
     return {
@@ -141,8 +197,10 @@ def chat(data: ChatRequest, request: Request):
     try:
         with agent_lock:
             context = conversation_context(data.conversation_id)
-            answer = run_agent(data.message, conversation_history=context)
+            with capture_document_sources() as document_sources:
+                answer = run_agent(data.message, conversation_history=context)
             formatted = format_response(answer, data.language)
+            formatted["sources"].extend(document_sources)
             if data.save_history or data.conversation_id:
                 formatted["conversation"] = save_exchange(data.conversation_id, data.message, formatted)
 

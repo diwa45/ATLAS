@@ -7,7 +7,6 @@ import numpy as np
 from pathlib import Path
 from functools import lru_cache
 from pypdf import PdfReader
-from sentence_transformers import SentenceTransformer
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -34,6 +33,8 @@ TOP_K = 4
 
 @lru_cache(maxsize=1)
 def get_embedding_model():
+    from sentence_transformers import SentenceTransformer
+
     return SentenceTransformer(
         MODEL_NAME,
         device="cpu",
@@ -184,26 +185,32 @@ def search_documents(query):
     if not query or len(query) > 1000:
         return {"error": "Invalid query length."}
 
-    if not INDEX_PATH.exists():
-        return {
-            "error": "No document index. Run rag.py first."
-        }
-
     start = time.perf_counter()
-
-    index = json.loads(
-        INDEX_PATH.read_text(encoding="utf-8")
-    )
-
-    if index["model"] != MODEL_NAME:
-        return {"error": "Rebuild the document index."}
-
-    passages = index["passages"]
-
-    vectors = np.array(
-        index["embeddings"],
-        dtype=np.float32
-    )
+    passages, embeddings = [], []
+    legacy_warning = None
+    if INDEX_PATH.exists():
+        try:
+            index = json.loads(INDEX_PATH.read_text(encoding="utf-8"))
+            if index["model"] != MODEL_NAME or len(index["passages"]) != len(index["embeddings"]):
+                raise ValueError("Incompatible index")
+            passages.extend(index["passages"])
+            embeddings.extend(index["embeddings"])
+        except (OSError, ValueError, KeyError, TypeError):
+            legacy_warning = "Rebuild the legacy document index."
+    if os.environ.get("ATLAS_RAG_LEGACY_ONLY") != "1":
+        from document_store import indexed_passages
+        managed, vectors = indexed_passages(MODEL_NAME)
+        passages.extend(managed)
+        embeddings.extend(vectors)
+    if not passages:
+        return {"error": legacy_warning or "No document index. Import a PDF or run rag.py first."}
+    indexed_chunks = len(passages)
+    # If the query explicitly names an indexed file, restrict ranking to it.
+    named = {item["source"].casefold() for item in passages if item["source"].casefold() in query.casefold()}
+    if named:
+        selected = [(p, v) for p, v in zip(passages, embeddings) if p["source"].casefold() in named]
+        passages, embeddings = map(list, zip(*selected))
+    vectors = np.asarray(embeddings, dtype=np.float32)
 
     model = get_embedding_model()
 
@@ -216,7 +223,8 @@ def search_documents(query):
     # Cosine similarity using normalized vectors
     scores = vectors @ query_vector
 
-    best_indices = np.argsort(scores)[::-1][:TOP_K]
+    # Stable ranking on ties. A similarity score is not a confidence estimate.
+    best_indices = np.argsort(-scores, kind="stable")[:TOP_K]
 
     results = []
 
@@ -224,6 +232,7 @@ def search_documents(query):
         item = passages[int(position)]
 
         results.append({
+            **({"document_id": item["document_id"]} if "document_id" in item else {}),
             "source": item["source"],
             "page": item["page"],
             "text": item["text"],
@@ -236,7 +245,9 @@ def search_documents(query):
 
     return {
         "query": query,
-        "indexed_chunks": len(passages),
+        **({"warning": legacy_warning} if legacy_warning else {}),
+        "indexed_chunks": indexed_chunks,
+        "searched_chunks": len(passages),
         "results": results,
         "retrieval_time_seconds": round(elapsed, 3)
     }

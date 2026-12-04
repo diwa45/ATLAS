@@ -87,3 +87,25 @@
   .atlas-app .sidebar.sidebar-open { display:flex; position:fixed; inset:0 auto 0 0; width:min(320px, 90vw); z-index:10; box-shadow:0 0 0 100vmax #0007; }
   .atlas-app .history-close { display:inline-flex; position:absolute; top:8px; right:8px; width:30px; height:30px; }
 }
+
+/* Phase 11 — shared document library */
+.sidebar,.history-list,.document-list { scrollbar-width:thin; scrollbar-color:var(--line) transparent; }
+.document-section { margin-top:20px; }
+.document-heading { display:flex; align-items:center; justify-content:space-between; }
+.document-heading h2 { margin-bottom:6px; }
+.document-heading button { padding:5px; color:var(--muted); }
+.atlas-app .document-drop { width:100%; justify-content:flex-start; padding:10px 8px; border:1px dashed var(--line); text-align:left; color:var(--accent); font-size:12px; }
+.document-drop.dragging { background:var(--accent-bg); border-color:var(--accent); }
+.document-drop small { display:block; color:var(--muted); font-size:10px; margin-top:4px; }
+.document-list { max-height:180px; overflow:auto; margin-top:5px; }
+.document-row { display:flex; align-items:center; gap:5px; padding:6px 2px; color:var(--muted); min-width:0; }
+.document-row > svg { flex-shrink:0; }
+.document-name { flex:1; min-width:0; }
+.document-name span,.document-name small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.document-name span { font-size:11px; color:var(--text); }
+.document-name small,.document-note,.document-progress { font-size:10px; color:var(--muted); }
+.document-row button,.document-download { flex:0 0 23px; height:26px; padding:3px; display:grid; place-items:center; color:var(--muted); }
+.document-download:hover { color:var(--accent); }
+.document-note { line-height:1.45; margin:6px 3px 0; }
+.document-progress { margin:8px 3px; }
+.document-progress progress { display:block; width:100%; height:5px; accent-color:var(--accent); margin-top:5px; }

@@ -61,4 +61,19 @@ def database_connection() -> Iterator[sqlite3.Connection]:
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS conversation_message_order "
                      "ON conversation_messages(conversation_id, id)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS managed_documents (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                sha256 TEXT NOT NULL UNIQUE,
+                size_bytes INTEGER NOT NULL,
+                page_count INTEGER NOT NULL,
+                chunk_count INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                model TEXT NOT NULL,
+                pdf BLOB NOT NULL,
+                passages TEXT NOT NULL,
+                embeddings TEXT NOT NULL
+            )
+        """)
         yield conn
