@@ -333,7 +333,7 @@ function App() {
           <div className="module"><ImagePlus size={17} /><div>Vision<small>{t('Analyse d’images', 'Image analysis')}</small></div></div>
           <div className="module"><Shield size={17} /><div>{t('Outils restreints', 'Restricted tools')}<small>{t('Exécution locale', 'Local execution')}</small></div></div>
         </section>
-        <div className="sidebar-footer"><span className={'status-dot ' + (online ? 'online' : 'offline')} /> <span>{t('Espace local', 'Local workspace')}</span><small>V2 · DEV</small></div>
+        <div className="sidebar-footer"><span className={'status-dot ' + (online ? 'online' : 'offline')} /> <span>{t('Espace local', 'Local workspace')}</span><small>V2.0.0</small></div>
       </aside>
       <main className="workspace">
         <header className="topbar">

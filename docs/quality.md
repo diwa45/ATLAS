@@ -5,11 +5,10 @@
 Starting point: `96772a03efadfb1b27877dc924a76d9be34b0141` on `develop/v2`.
 The patch does not change data schemas or volumes. Do not replace `.env` or delete Docker volumes.
 
-The new Markdown renderer needs locally installed math dependencies. From `frontend` on Windows:
+The math dependencies and override are already committed in the package manifest and lockfile. From `frontend` on Windows, install and validate the locked dependencies:
 
 ```powershell
-npm.cmd pkg set "overrides.katex=0.19.1"
-npm.cmd install --save-exact remark-math@6.0.0 rehype-katex@7.0.1 katex@0.19.1
+npm.cmd ci
 npm.cmd ls katex
 npm.cmd test
 npm.cmd run lint
@@ -34,7 +33,7 @@ docker compose ps
 docker compose exec backend python -m pytest -q
 ```
 
-On December 4, 2026, local validation on Windows 11 with Docker passed 235 backend tests and 15 frontend tests (250 total, compared with 25 in V1). Frontend lint and production build also passed before the final backend dependency changes. These automated tests are not live Gemini accuracy measurements. The final explicit OpenTelemetry dependency pin still requires a clean build and CI validation.
+On December 4, 2026, local validation on Windows 11 with Docker passed 235 backend tests and 15 frontend tests (250 total, compared with 25 in V1). Frontend lint and production build also passed before the final backend dependency changes. These automated tests are not live Gemini accuracy measurements. A subsequent local Docker rebuild with the explicit OpenTelemetry pin passed all 235 backend tests in 6.41 s; GitHub Actions run #8 passed in 2 min 53 s for commit `e6b8784`.
 
 ## Coverage
 
@@ -101,9 +100,9 @@ The initial live controls evaluation passed 5/6 cases. In `plan_only`, the model
 
 ### Dependency audit and compatibility remediation
 
-On December 4, 2026, `pip-audit==2.10.1` reported 17 entries (9 distinct advisory identifiers) in pip 25.0.1 and setuptools 78.1.0. The Dockerfile was updated to install pip 26.3 and setuptools 84.2.1. A subsequent installed-package audit reported no known vulnerabilities, except that the PyTorch 2.15.0+cpu distribution was skipped because it could not be found on PyPI. A separate OSV lookup of the public `torch==2.15.0` package reported no known vulnerabilities; it did not scan the CPU binary. The frontend npm audit reported zero known vulnerabilities at the earlier dependency installation. These results are point-in-time checks, not a complete security assessment of the application or container OS.
+On December 4, 2026, `pip-audit==2.10.1` reported 17 entries (9 distinct advisory identifiers) in pip 25.0.1 and setuptools 78.1.0. The Dockerfile was updated to install pip 26.3 and setuptools 84.2.1. A subsequent installed-package audit reported no known vulnerabilities, except that the PyTorch 2.15.0+cpu distribution was skipped because it could not be found on PyPI. A separate OSV lookup of the public `torch==2.15.0` package reported no known vulnerabilities; it did not scan the CPU binary. The frontend npm audit reported zero known vulnerabilities at the earlier dependency installation. These results are point-in-time checks, not a complete security assessment of the application or container OS. The historical native Windows `requirements.txt` still lists setuptools 78.1.0 and has not received the equivalent dependency remediation and audit; use the validated Docker path for V2.
 
-The rebuilt image exposed an incompatibility between FastAPI 0.165.0 and OpenTelemetry API 1.46.0: 55 HTTP tests failed at the native telemetry logger call. ATLAS does not require FastAPI native telemetry. Disabling native tracing, metrics, logs and automatic configuration restored all 235 backend tests. The existing ATLAS activity journal and timing measurements are separate from this telemetry. OpenTelemetry API 1.46.0 was explicitly pinned in `requirements-docker.txt`; the pin itself still needs validation in a new build. `pip check` reported no broken requirements in the tested image. An upstream OpenTelemetry deprecation warning remains. Direct dependencies and this selected transitive dependency are pinned, but the complete dependency graph and base image are not locked by digest.
+The rebuilt image exposed an incompatibility between FastAPI 0.165.0 and OpenTelemetry API 1.46.0: 55 HTTP tests failed at the native telemetry logger call. ATLAS does not require FastAPI native telemetry. Disabling native tracing, metrics, logs and automatic configuration restored all 235 backend tests. The existing ATLAS activity journal and timing measurements are separate from this telemetry. OpenTelemetry API 1.46.0 was explicitly pinned in `requirements-docker.txt`; the pin was validated by the subsequent local rebuild and CI run #8. The local `pip freeze` comparison showed no differences from the previously audited environment. `pip check` reported no broken requirements in the tested image. An upstream OpenTelemetry deprecation warning remains. Direct dependencies and this selected transitive dependency are pinned, but the complete dependency graph and base image are not locked by digest.
 
 To reproduce the installed-package audit without modifying the application environment:
 

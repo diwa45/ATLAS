@@ -17,8 +17,10 @@ import conversations as chats
 from response_format import format_response
 from vision import analyze_image, InvalidImage, MAX_IMAGE_BYTES
 
+ATLAS_VERSION = "2.0.0"
+
 app = FastAPI(
-        telemetry={
+    telemetry={
         "tracing": False,
         "metrics": False,
         "logs": False,
@@ -26,7 +28,7 @@ app = FastAPI(
     },
     title="ATLAS AI Agent",
     description="Autonomous Task and Language Assistance System",
-    version="1.0.0"
+    version=ATLAS_VERSION
 )
 
 app.add_middleware(
@@ -267,7 +269,7 @@ def home():
     return {
         "name": "ATLAS",
         "status": "online",
-        "version": "1.0.0"
+        "version": ATLAS_VERSION
     }
 
 
