@@ -114,3 +114,34 @@
 .stream-text { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.75; margin:0; }
 .stream-cursor { display:inline-block; width:7px; height:1em; vertical-align:-2px; margin-left:3px; background:var(--accent); }
 .atlas-app .stop-button span { width:12px; height:12px; border-radius:2px; background:currentColor; }
+
+/* Phase 13: local control center, keyboard-accessible native dialog. */
+.control-section { margin-top:16px; }
+.atlas-app .control-open { color:var(--text); border:1px solid var(--line); font-size:12px; }
+.control-count { margin-left:auto; color:var(--accent); }
+.control-pending { color:var(--accent); font-size:11px; margin:7px 4px; }
+.atlas-controls { color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:14px; width:min(690px,94vw); max-height:88dvh; padding:0; box-shadow:0 16px 70px #0006; }
+.atlas-controls::backdrop { background:#0008; }
+.control-header { display:flex; align-items:center; gap:10px; padding:18px 22px; background:var(--panel); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:1; }
+.control-header > div { flex:1; }
+.control-header h2 { margin:0; font-size:19px; }
+.control-header p { margin:5px 0 0; color:var(--muted); font-size:12px; }
+.control-content { padding:4px 22px 22px; }
+.control-content section { padding:16px 0; border-bottom:1px solid var(--line); }
+.control-content h3 { margin:0 0 8px; font-size:14px; }
+.control-content p { line-height:1.55; font-size:12px; margin:6px 0 10px; }
+.control-content section > p, .control-content small { color:var(--muted); }
+.control-item { padding:12px; border:1px solid var(--line); border-radius:8px; margin:8px 0; overflow-wrap:anywhere; }
+.control-item pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
+.control-actions { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
+.atlas-app .atlas-controls button { border:1px solid var(--line); padding:7px 10px; font-size:12px; }
+.atlas-app .atlas-controls .control-primary { background:var(--accent-bg); color:var(--accent); }
+.control-toggle,.control-permission { display:flex; align-items:center; gap:8px; padding:7px 0; font-size:12px; }
+.control-permission span { flex:1; overflow-wrap:anywhere; }
+.control-form { display:grid; gap:10px; margin:12px 0; }
+.control-form label { display:grid; gap:5px; font-size:12px; }
+.atlas-controls input:not([type=checkbox]), .atlas-controls textarea,.atlas-controls select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px; font:inherit; width:100%; box-sizing:border-box; }
+.atlas-controls input[type=checkbox] { accent-color:var(--accent); }
+.control-memory-list { max-height:350px; overflow:auto; }
+.control-activity { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:8px; border-top:1px solid var(--line); padding:7px 0; font-size:11px; overflow-wrap:anywhere; }
+.control-error { color:var(--danger); }

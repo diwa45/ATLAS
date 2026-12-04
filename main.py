@@ -9,6 +9,10 @@ from gemini_provider import get_gemini
 
 from agent_prompts import system_prompt
 from agent_tools import tool_registry, tool_parameters
+from agent_control import (
+    dispatch, contextual_part, controlled_turn, publish_proposals,
+    pending_actions, resolve_action, discard_proposals,
+)
 
 declarations = []
 
@@ -87,25 +91,20 @@ def execute_tool_call(call, rag_turn):
     name = call.name
     arguments = dict(call.args or {})
 
-    print(f"\n[TOOL CALL] {name}")
+    print(f"\n[TOOL CALL] {name if name in tool_registry else 'unknown'}")
 
-    function = tool_registry.get(name)
-
-    if rag_turn and name not in ("search_documents", "search_web"):
-        function = None
-
-    if function is None:
-        result = {"error": "Unauthorized tool."}
-    else:
-        try:
-            result = function(**arguments)
-        except Exception as error:
-            result = {"error": str(error)}
+    result = dispatch(name, arguments, rag_turn)
 
     if name == "search_documents":
         record_document_sources(result)
 
-    print(f"[TOOL RESULT] {name}: {'error' if isinstance(result, dict) and 'error' in result else 'completed'}")
+    status = "completed"
+    if isinstance(result, dict):
+        if "error" in result:
+            status = "error"
+        elif result.get("status") == "confirmation_required":
+            status = "proposed"
+    print(f"[TOOL RESULT] {name if name in tool_registry else 'unknown'}: {status}")
 
     part = types.Part.from_function_response(
         name=name,
@@ -116,6 +115,14 @@ def execute_tool_call(call, rag_turn):
         part.function_response.id = call.id
 
     return part
+
+
+def user_parts(user_input):
+    parts = [types.Part.from_text(text=user_input)]
+    extra = contextual_part()
+    if extra:
+        parts.append(types.Part.from_text(text=extra))
+    return parts
 
 
 def run_agent(user_input, conversation_history=None):
@@ -131,7 +138,7 @@ def run_agent(user_input, conversation_history=None):
     messages.append(
         types.Content(
             role="user",
-            parts=[types.Part.from_text(text=user_input)]
+            parts=user_parts(user_input)
         )
     )
 
@@ -144,11 +151,13 @@ def run_agent(user_input, conversation_history=None):
         )
 
         if not response.candidates:
+            discard_proposals()
             return "No response received from the model."
 
         content = response.candidates[0].content
 
         if content is None:
+            discard_proposals()
             return "No content received from the model."
 
         messages.append(content)
@@ -158,9 +167,12 @@ def run_agent(user_input, conversation_history=None):
         if not calls:
             if not rag_turn and conversation_history is None:
                 history[:] = messages
+            if not response.text:
+                discard_proposals()
             return response.text or "No text response."
 
         if rag_turn:
+            discard_proposals()
             return "Additional tool calls blocked after retrieval."
         
         if any(c.name in ("search_documents", "search_web") for c in calls):
@@ -178,6 +190,7 @@ def run_agent(user_input, conversation_history=None):
             )
         )
 
+    discard_proposals()
     return "Agent execution limit reached."
 
 
@@ -204,11 +217,17 @@ if __name__ == "__main__":
             print("\nATLAS is thinking...", flush=True)
 
             start = time.perf_counter()
-            answer = run_agent(user_input)
+            with controlled_turn(user_input) as turn:
+                answer = run_agent(user_input)
+                publish_proposals(turn)
             elapsed = time.perf_counter() - start
 
             print(f"\nATLAS: {answer}")
             print(f"\n[RESPONSE TIME] {elapsed:.2f}s")
+            for action in pending_actions():
+                print(f"Pending action: {action['tool']} {action['arguments']}")
+                approved = input("Approve this exact action? [y/N] ").strip().lower() == 'y'
+                print(resolve_action(action['id'], approved)['status'])
 
         except Exception as error:
             print(f"\nSystem error: {type(error).__name__}")

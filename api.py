@@ -3,11 +3,12 @@ from threading import Lock
 from typing import Literal
 from uuid import UUID
 from urllib.parse import quote
+import agent_control as controls
 
 from fastapi import FastAPI, HTTPException, Request, Response, File, Form, UploadFile
 from stream_agent import stream_agent, check_cancelled
 from stream_transport import AgentStreamingResponse, stream_events
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from main import run_agent, tool_registry, capture_document_sources
@@ -42,6 +43,7 @@ class ChatRequest(BaseModel):
     language: Literal["fr-CA", "en-US"] = "fr-CA"
     conversation_id: UUID | None = None
     save_history: bool = False
+    plan_only: bool = False
 
 
 class RenameRequest(BaseModel):
@@ -52,6 +54,98 @@ def check_origin(request: Request):
     origin = request.headers.get("origin")
     if origin and origin not in allowed_origins:
         raise HTTPException(403, "Origin not authorized.")
+
+
+def check_control_write(request: Request):
+    check_origin(request)
+    # Non-simple header requires a same-origin browser or explicit local API client.
+    if request.headers.get('x-atlas-control') != '1':
+        raise HTTPException(403, 'Explicit local control request required.')
+
+
+class MemoryEdit(BaseModel):
+    key: str = Field(min_length=1, max_length=120)
+    value: str = Field(min_length=1, max_length=500)
+    category: Literal['preference', 'project', 'general'] = 'general'
+
+
+class MemoryDelete(BaseModel):
+    key: str = Field(min_length=1, max_length=120)
+
+
+class ControlSettings(BaseModel):
+    suggest_memory: StrictBool | None = None
+    recall_context: StrictBool | None = None
+
+
+class PermissionEdit(BaseModel):
+    enabled: StrictBool
+
+
+class Approval(BaseModel):
+    approved: StrictBool
+
+
+@app.get('/controls')
+def control_state(request: Request, response: Response):
+    check_origin(request)
+    response.headers['Cache-Control'] = 'no-store'
+    return controls.control_state()
+
+
+@app.put('/controls/memory')
+def memory_edit(data: MemoryEdit, request: Request):
+    check_control_write(request)
+    with agent_lock:
+        try:
+            return {"status": "saved", **controls.put_memory(data.key, data.value, data.category)}
+        except controls.ControlError as error:
+            raise HTTPException(400, str(error)) from None
+
+
+@app.post('/controls/memory/delete')
+def memory_delete(data: MemoryDelete, request: Request):
+    check_control_write(request)
+    with agent_lock:
+        try:
+            controls.remove_memory(data.key)
+        except KeyError:
+            raise HTTPException(404, 'Memory not found.') from None
+        except controls.ControlError as error:
+            raise HTTPException(400, str(error)) from None
+    return {'status': 'deleted'}
+
+
+@app.patch('/controls/settings')
+def change_settings(data: ControlSettings, request: Request):
+    check_control_write(request)
+    with agent_lock:
+        try:
+            controls.set_preferences(data.model_dump(exclude_none=True))
+        except controls.ControlError as error:
+            raise HTTPException(400, str(error)) from None
+    return {'status': 'updated'}
+
+
+@app.put('/controls/permissions/{name}')
+def change_permission(name: str, data: PermissionEdit, request: Request):
+    check_control_write(request)
+    with agent_lock:
+        try:
+            controls.set_permission(name, data.enabled)
+        except controls.ControlError as error:
+            raise HTTPException(400, str(error)) from None
+    return {'status': 'updated'}
+
+
+@app.post('/controls/actions/{action_id}')
+def approve_action(action_id: UUID, data: Approval, request: Request):
+    check_control_write(request)
+    with agent_lock:
+        try:
+            return controls.resolve_action(str(action_id), data.approved)
+        except KeyError:
+            raise HTTPException(404, 'Action expired or already resolved.') from None
 
 
 def conversation_context(conversation_id):
@@ -199,12 +293,13 @@ def chat(data: ChatRequest, request: Request):
     try:
         with agent_lock:
             context = conversation_context(data.conversation_id)
-            with capture_document_sources() as document_sources:
+            with controls.controlled_turn(data.message, data.plan_only) as turn, capture_document_sources() as document_sources:
                 answer = run_agent(data.message, conversation_history=context)
             formatted = format_response(answer, data.language)
             formatted["sources"].extend(document_sources)
             if data.save_history or data.conversation_id:
                 formatted["conversation"] = save_exchange(data.conversation_id, data.message, formatted)
+            formatted["pending_actions"] = controls.publish_proposals(turn)
 
         elapsed = time.perf_counter() - start
 
@@ -237,7 +332,7 @@ def chat_stream(data: ChatRequest, request: Request):
         answer_parts = []
         first_text = None
         emit({"type": "working"})
-        with capture_document_sources() as document_sources:
+        with controls.controlled_turn(data.message, data.plan_only) as turn, capture_document_sources() as document_sources:
             events = stream_agent(data.message, context, cancelled)
             try:
                 for event in events:
@@ -261,6 +356,8 @@ def chat_stream(data: ChatRequest, request: Request):
         check_cancelled(cancelled)
         if data.save_history or data.conversation_id:
             formatted["conversation"] = save_exchange(data.conversation_id, data.message, formatted)
+        check_cancelled(cancelled)
+        formatted["pending_actions"] = controls.publish_proposals(turn)
         emit({"type": "done", **formatted, "status": "success",
               "ttft": round(first_text, 3), "response_time": round(time.perf_counter() - start, 3)})
 

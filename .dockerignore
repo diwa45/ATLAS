@@ -5,6 +5,7 @@
 !pytest.ini
 !agent_prompts.py
 !agent_tools.py
+!agent_control.py
 !api.py
 !benchmark_atlas.py
 !database.py

@@ -29,7 +29,7 @@ def stream_agent(user_input: str, conversation_history: list, cancelled: Event) 
     messages = [types.Content(role='user' if item['role'] == 'user' else 'model',
                               parts=[types.Part.from_text(text=item['content'])])
                 for item in conversation_history]
-    messages.append(types.Content(role='user', parts=[types.Part.from_text(text=user_input)]))
+    messages.append(types.Content(role='user', parts=agent.user_parts(user_input)))
     rag_turn = False
     for _ in range(5):
         check_cancelled(cancelled)

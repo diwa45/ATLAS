@@ -76,4 +76,16 @@ def database_connection() -> Iterator[sqlite3.Connection]:
                 embeddings TEXT NOT NULL
             )
         """)
+        conn.execute("""CREATE TABLE IF NOT EXISTS memory_metadata (
+            key TEXT PRIMARY KEY REFERENCES memory(key) ON DELETE CASCADE,
+            category TEXT NOT NULL CHECK(category IN ('preference','project','general'))
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS agent_settings (
+            name TEXT PRIMARY KEY, value INTEGER NOT NULL CHECK(value IN (0,1))
+        )""")
+        conn.execute("CREATE TABLE IF NOT EXISTS blocked_tools (tool TEXT PRIMARY KEY)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS agent_activity (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL,
+            action TEXT NOT NULL, status TEXT NOT NULL
+        )""")
         yield conn

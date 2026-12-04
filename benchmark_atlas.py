@@ -126,9 +126,11 @@ def run():
     print("Live Gemini calls may consume free-tier quota. Each case starts with empty chat history.")
     original_docs, original_index = rag.DOCUMENTS_DIR, rag.INDEX_PATH
     original_legacy_only = os.environ.get("ATLAS_RAG_LEGACY_ONLY")
+    original_db = os.environ.get("ATLAS_DB_PATH")
     with TemporaryDirectory(prefix="atlas_benchmark_") as directory:
         try:
             os.environ["ATLAS_RAG_LEGACY_ONLY"] = "1"
+            os.environ["ATLAS_DB_PATH"] = str(Path(directory) / "benchmark.db")
             rag.DOCUMENTS_DIR = Path(directory) / "documents"
             rag.DOCUMENTS_DIR.mkdir()
             rag.INDEX_PATH = Path(directory) / "rag_index.json"
@@ -140,6 +142,10 @@ def run():
             execute(args)
         finally:
             rag.DOCUMENTS_DIR, rag.INDEX_PATH = original_docs, original_index
+            if original_db is None:
+                os.environ.pop("ATLAS_DB_PATH", None)
+            else:
+                os.environ["ATLAS_DB_PATH"] = original_db
             if original_legacy_only is None:
                 os.environ.pop("ATLAS_RAG_LEGACY_ONLY", None)
             else:
